@@ -18,3 +18,5 @@ rootProject.name = "fudokey"
 
 // Pure Kotlin WebAuthn encoding, without Android dependencies, so that it is tested on the JVM.
 include(":webauthn")
+
+include(":app")
