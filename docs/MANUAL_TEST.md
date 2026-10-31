@@ -1,6 +1,6 @@
 # Manual Test Procedures
 
-Turns design.md §8.2 and §9 into procedures to run on a device. The "Emulator" column of each item is what the agent checked on an emulator (Android 37 / Google Play image, Chrome 145.0.7632.218). **The Keystore of the emulator is a software implementation, so creating a passkey always fails because of S-5** (DECISIONS.md D-018). Items involving biometrics, signing, or authentication can only be checked on a device.
+Turns DESIGN.md §8.2 and §9 into procedures to run on a device. The "Emulator" column of each item is what the agent checked on an emulator (Android 37 / Google Play image, Chrome 145.0.7632.218). **The Keystore of the emulator is a software implementation, so creating a passkey always fails because of S-5** (DECISIONS.md D-018). Items involving biometrics, signing, or authentication can only be checked on a device.
 
 ## 0. Preparation
 

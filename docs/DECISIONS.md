@@ -1,6 +1,6 @@
 # Decision Log
 
-Records the decisions made during the implementation, following design.md §10.3. Decisions in the **Needs review** category need a review by a human.
+Records the decisions made during the implementation, following DESIGN.md §10.3. Decisions in the **Needs review** category need a review by a human.
 
 ## D-001 Make webauthn/ a separate Kotlin/JVM module (2026-10-31)
 
@@ -169,7 +169,7 @@ Records the decisions made during the implementation, following design.md §10.3
 
 ## D-022 Change the display name to FudoKey (2026-10-31)
 
-- Context: On the owner's instruction, the display name was changed from Fudo to FudoKey (the "Display name" in the table of design.md is also updated).
+- Context: On the owner's instruction, the display name was changed from Fudo to FudoKey (the "Display name" in the table of DESIGN.md is also updated).
 - Decision: Changed `app_name` (the launcher, the provider list in the device settings, the UI of Credential Manager, the title of the management screen), and the name in the documents and the local RP. The applicationId (`jp.nya3.fudokey`), the namespace, the theme name (`Theme.Fudo`), `FudoTheme`, and the log tag (`Fudo`) are identifiers that are never displayed, so they are not changed.
 - Reversibility: High. The display name does not affect registered credentials or keys.
 - Category: Informational
