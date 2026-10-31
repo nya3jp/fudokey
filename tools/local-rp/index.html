@@ -162,7 +162,7 @@ async function register(mode) {
   check(response.getPublicKeyAlgorithm() === -7, "getPublicKeyAlgorithm() is -7");
   const spki = new Uint8Array(response.getPublicKey());
   // The uncompressed point at the end of the SPKI must be the COSE key.
-  check(equal(spki.slice(-65), concat([4], key.get(-2), key.get(-3))), "SPKI matches the COSE key");
+  check(equal(spki.slice(-65), concat(new Uint8Array([4]), key.get(-2), key.get(-3))), "SPKI matches the COSE key");
   const extensions = credential.getClientExtensionResults();
   check(extensions.credProps && extensions.credProps.rk === true, "credProps.rk is true");
   check(credential.authenticatorAttachment === "platform", "authenticatorAttachment platform");
