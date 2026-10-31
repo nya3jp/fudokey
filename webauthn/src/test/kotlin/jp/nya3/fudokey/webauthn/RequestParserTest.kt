@@ -71,6 +71,23 @@ class RequestParserTest {
     }
 
     @Test
+    fun rejectionDoesNotCarryTheRequest() {
+        // The exception may be logged (S-8): neither it nor its causes may quote the request.
+        val secret = "U2VjcmV0Q2hhbGxlbmdl"
+        val invalid = listOf(
+            """{"challenge": "$secret", "rp": {"id": 1}}""",
+            """{"challenge": "$secret"} trailing""",
+            creationJson(userId = "\"$secret!\""),
+        )
+        for (json in invalid) {
+            val e = assertThrows(json, InvalidRequestException::class.java) { RequestParser.parseCreation(json) }
+            for (thrown in generateSequence<Throwable>(e) { it.cause }) {
+                assertFalse(json, thrown.toString().contains(secret))
+            }
+        }
+    }
+
+    @Test
     fun acceptsUserHandleOf64Bytes() {
         val userId = "\"" + Base64Url.encode(ByteArray(64) { 1 }) + "\""
         assertEquals(64, RequestParser.parseCreation(creationJson(userId = userId)).userHandle.size)

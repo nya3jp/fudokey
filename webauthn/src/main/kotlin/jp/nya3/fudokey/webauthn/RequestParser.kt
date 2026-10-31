@@ -4,8 +4,11 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 
-/** Thrown when a request JSON is malformed or lacks a field that the authenticator needs. */
-class InvalidRequestException(message: String, cause: Throwable? = null) : Exception(message, cause)
+/**
+ * Thrown when a request JSON is malformed or lacks a field that the authenticator needs. It carries
+ * no cause, since the errors of the decoders quote the request, which may be logged (S-8).
+ */
+class InvalidRequestException(message: String) : Exception(message)
 
 /** The fields of `PublicKeyCredentialCreationOptionsJSON` that the authenticator uses. */
 class CreationRequest(
@@ -64,9 +67,9 @@ object RequestParser {
         try {
             json.decodeFromString<T>(requestJson)
         } catch (e: SerializationException) {
-            throw InvalidRequestException("Malformed request JSON", e)
+            throw InvalidRequestException("Malformed request JSON")
         } catch (e: IllegalArgumentException) {
-            throw InvalidRequestException("Malformed request JSON", e)
+            throw InvalidRequestException("Malformed request JSON")
         }
 
     /** Returns the IDs of the descriptors of type "public-key"; others are ignored as WebAuthn says. */
@@ -77,7 +80,7 @@ object RequestParser {
         try {
             Base64Url.decode(text)
         } catch (e: IllegalArgumentException) {
-            throw InvalidRequestException("Invalid base64url in $field", e)
+            throw InvalidRequestException("Invalid base64url in $field")
         }
 
     private inline fun requireValid(condition: Boolean, message: () -> String) {
