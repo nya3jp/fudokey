@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="provider_subtitle">この端末から出ないパスキー</string>
+    <string name="create_entry_description">この端末にのみ保存され、同期されません</string>
+
+    <string name="prompt_create_title">%1$s のパスキーを作成</string>
+    <string name="prompt_get_title">%1$s にログイン</string>
+    <string name="prompt_delete_title">%1$s のパスキーを削除</string>
+
+    <string name="error_no_biometric">パスキーを作成するには、指紋などの強力な生体認証を登録してください。</string>
+    <string name="error_key_generation">セキュアハードウェアで鍵を作成できません。</string>
+    <string name="error_biometric">生体認証に失敗しました。</string>
+    <string name="error_key_invalidated">端末の生体認証が変更されたため、このパスキーは使用できなくなりました。</string>
+
+    <string name="open_provider_settings">パスキープロバイダの設定</string>
+    <string name="no_credentials">パスキーはまだありません。</string>
+    <string name="created_at">作成日時: %1$s</string>
+    <string name="last_used_at">最終使用日時: %1$s</string>
+    <string name="sign_count">署名回数: %1$d</string>
+    <string name="security_level_strongbox">鍵は StrongBox に保存</string>
+    <string name="security_level_tee">鍵は TEE に保存</string>
+    <string name="security_level_other">鍵は不明なハードウェアに保存</string>
+    <string name="invalidated">無効化済み</string>
+    <string name="delete">削除</string>
+    <string name="delete_title">パスキーを削除しますか？</string>
+    <string name="delete_message">%1$s のアカウント %2$s のパスキーをこの端末から削除します。元に戻すことはできません。アカウントからも削除するには、別の方法でサイトにログインしてください。</string>
+</resources>
