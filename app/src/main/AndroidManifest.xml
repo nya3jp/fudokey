@@ -17,6 +17,17 @@
         android:label="@string/app_name"
         android:supportsRtl="true">
 
+        <!-- Exported as the launcher and the settingsActivity of the provider. -->
+        <activity
+            android:name=".ui.ManageActivity"
+            android:exported="true"
+            android:theme="@style/Theme.Fudo">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
         <!--
           Started only through the PendingIntents of the provider service, which run as this app,
           so not exported (S-10). Configuration changes do not recreate them, as the prompt and its

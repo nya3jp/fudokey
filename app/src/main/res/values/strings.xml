@@ -6,9 +6,23 @@
 
     <string name="prompt_create_title">Create a passkey for %1$s</string>
     <string name="prompt_get_title">Sign in to %1$s</string>
+    <string name="prompt_delete_title">Delete the passkey for %1$s</string>
 
     <string name="error_no_biometric">Enroll a strong biometric, such as a fingerprint, to create passkeys.</string>
     <string name="error_key_generation">Cannot create a key in secure hardware.</string>
     <string name="error_biometric">Biometric authentication failed.</string>
     <string name="error_key_invalidated">This passkey can no longer be used, as the biometrics of the device changed.</string>
+
+    <string name="open_provider_settings">Passkey provider settings</string>
+    <string name="no_credentials">No passkeys yet.</string>
+    <string name="created_at">Created: %1$s</string>
+    <string name="last_used_at">Last used: %1$s</string>
+    <string name="sign_count">Sign count: %1$d</string>
+    <string name="security_level_strongbox">Key in StrongBox</string>
+    <string name="security_level_tee">Key in TEE</string>
+    <string name="security_level_other">Key in unknown hardware</string>
+    <string name="invalidated">Invalidated</string>
+    <string name="delete">Delete</string>
+    <string name="delete_title">Delete passkey?</string>
+    <string name="delete_message">The passkey for %2$s on %1$s is deleted from this device. It cannot be restored: sign in to the site another way to remove it from the account.</string>
 </resources>
