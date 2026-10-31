@@ -33,6 +33,7 @@ import jp.nya3.fudokey.webauthn.RequestParser
 import jp.nya3.fudokey.webauthn.ResponseJson
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 
 /** The selection phase of passkey creation (design §5.1 steps 2-7). */
@@ -95,19 +96,32 @@ class CreatePasskeyActivity : ProviderActivity() {
             AppLog.w("Key generation failed", e)
             throw CreateCredentialUnknownException(getString(R.string.error_key_generation))
         }
-        val response: String
-        val replacedAliases: List<String>
-        try {
+        val response = try {
             selfTest(key, clientDataHash, creation)
-            response = registrationResponse(creation.rpId, credentialId, key)
-            replacedAliases = save(credentialId, key, creation)
+            registrationResponse(creation.rpId, credentialId, key)
         } catch (e: Throwable) {
             KeystoreKeys.delete(key.alias)
             throw e
         }
-        // The new credential is committed: failing to delete the replaced keys must not fail it.
+        // Cancellation must not come between the commit and the deletion of the keys that follows
+        // from it: a CancellationException after the commit would otherwise delete the key of the
+        // saved credential, whose predecessors are already gone from the database.
+        withContext(NonCancellable) {
+            val replacedAliases = try {
+                save(credentialId, key, creation)
+            } catch (e: Throwable) {
+                KeystoreKeys.delete(key.alias)
+                throw e
+            }
+            deleteReplacedKeys(replacedAliases)
+        }
+        return response
+    }
+
+    /** Deletes the keys of replaced credentials: failing to do so must not fail the new credential. */
+    private suspend fun deleteReplacedKeys(aliases: List<String>) {
         withContext(Dispatchers.IO) {
-            for (alias in replacedAliases) {
+            for (alias in aliases) {
                 try {
                     KeystoreKeys.delete(alias)
                 } catch (e: Exception) {
@@ -115,7 +129,6 @@ class CreatePasskeyActivity : ProviderActivity() {
                 }
             }
         }
-        return response
     }
 
     /**
