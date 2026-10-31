@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fudo local RP</title>
+<style>
+  body { font-family: sans-serif; margin: 16px; }
+  button, input { display: block; width: 100%; margin: 6px 0; padding: 10px; font-size: 16px; box-sizing: border-box; }
+  #status { font-weight: bold; margin: 12px 0; }
+  pre { white-space: pre-wrap; word-break: break-all; font-size: 12px; }
+</style>
+</head>
+<body>
+<h1>Fudo local RP</h1>
+<p>A relying party on localhost that verifies the responses as a server would: client data, authenticator data, attestation and signatures. See docs/MANUAL_TEST.md.</p>
+<input id="username" placeholder="user name" value="alice">
+<button id="register">Register (ES256, RS256)</button>
+<button id="register-exclude">Register with excludeCredentials = stored</button>
+<button id="register-rs256">Register with RS256 only</button>
+<button id="login">Sign in (discoverable)</button>
+<button id="login-allow">Sign in with allowCredentials = stored</button>
+<button id="login-unknown">Sign in with allowCredentials = unknown ID</button>
+<button id="clear">Forget stored credentials</button>
+<div id="status">RESULT: none</div>
+<pre id="log"></pre>
+<script>
+"use strict";
+const STORE = "fudo-local-rp-credentials";
+const enc = new TextEncoder();
+
+function b64url(buf) {
+  return btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+function fromB64url(s) {
+  return Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
+}
+function random(n) { return crypto.getRandomValues(new Uint8Array(n)); }
+function equal(a, b) {
+  a = new Uint8Array(a); b = new Uint8Array(b);
+  return a.length === b.length && a.every((x, i) => x === b[i]);
+}
+function concat(...parts) {
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.byteLength, 0));
+  let offset = 0;
+  for (const p of parts) { out.set(new Uint8Array(p), offset); offset += p.byteLength; }
+  return out;
+}
+async function sha256(data) { return new Uint8Array(await crypto.subtle.digest("SHA-256", data)); }
+function check(condition, message) { if (!condition) throw new Error("check failed: " + message); }
+
+function stored() {
+  try { return JSON.parse(localStorage.getItem(STORE)) || []; } catch (e) { return []; }
+}
+function store(credentials) { localStorage.setItem(STORE, JSON.stringify(credentials)); }
+
+// A CBOR decoder for the items of attestation objects: integers, byte and text strings, arrays, maps.
+function decodeCbor(bytes) {
+  let pos = 0;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  function argument(info) {
+    if (info < 24) return info;
+    if (info === 24) return bytes[pos++];
+    if (info === 25) { const v = view.getUint16(pos); pos += 2; return v; }
+    if (info === 26) { const v = view.getUint32(pos); pos += 4; return v; }
+    throw new Error("unsupported CBOR argument " + info);
+  }
+  function item() {
+    const initial = bytes[pos++];
+    const major = initial >> 5, n = argument(initial & 31);
+    switch (major) {
+      case 0: return n;
+      case 1: return -1 - n;
+      case 2: { const v = bytes.slice(pos, pos + n); pos += n; return v; }
+      case 3: { const v = new TextDecoder().decode(bytes.slice(pos, pos + n)); pos += n; return v; }
+      case 4: return Array.from({ length: n }, item);
+      case 5: { const m = new Map(); for (let i = 0; i < n; i++) { const k = item(); m.set(k, item()); } return m; }
+      default: throw new Error("unsupported CBOR major type " + major);
+    }
+  }
+  const value = item();
+  return { value, length: pos };
+}
+
+async function parseAuthData(authData) {
+  const view = new DataView(authData.buffer, authData.byteOffset, authData.byteLength);
+  const parsed = {
+    rpIdHash: authData.slice(0, 32),
+    flags: authData[32],
+    signCount: view.getUint32(33),
+  };
+  check(equal(parsed.rpIdHash, await sha256(enc.encode(location.hostname))), "rpIdHash");
+  if (parsed.flags & 0x40) {
+    parsed.aaguid = authData.slice(37, 53);
+    const idLength = view.getUint16(53);
+    parsed.credentialId = authData.slice(55, 55 + idLength);
+    const key = decodeCbor(authData.slice(55 + idLength));
+    parsed.coseKey = key.value;
+    check(55 + idLength + key.length === authData.length, "no trailing bytes (no extensions)");
+  } else {
+    check(authData.length === 37, "assertion authData length");
+  }
+  return parsed;
+}
+
+function checkClientData(clientDataJSON, type, challenge) {
+  const clientData = JSON.parse(new TextDecoder().decode(clientDataJSON));
+  check(clientData.type === type, "clientData.type " + clientData.type);
+  check(clientData.challenge === b64url(challenge), "clientData.challenge");
+  check(clientData.origin === location.origin, "clientData.origin " + clientData.origin);
+  return clientData;
+}
+
+// WebCrypto takes ECDSA signatures as r || s, each 32 bytes; WebAuthn gives ASN.1 DER.
+function derToRaw(der) {
+  check(der[0] === 0x30, "DER sequence");
+  let pos = 2;
+  const parts = [];
+  for (let i = 0; i < 2; i++) {
+    check(der[pos] === 0x02, "DER integer");
+    const length = der[pos + 1];
+    let n = der.slice(pos + 2, pos + 2 + length);
+    pos += 2 + length;
+    while (n.length > 32 && n[0] === 0) n = n.slice(1);
+    check(n.length <= 32, "integer size");
+    parts.push(concat(new Uint8Array(32 - n.length), n));
+  }
+  return concat(...parts);
+}
+
+async function register(mode) {
+  const challenge = random(32);
+  const userId = await sha256(enc.encode("fudo-local-rp:" + username.value));
+  const options = {
+    challenge,
+    rp: { name: "Fudo local RP" },
+    user: { id: userId.slice(0, 16), name: username.value, displayName: username.value + " (display)" },
+    pubKeyCredParams: mode === "rs256" ? [{ type: "public-key", alg: -257 }]
+      : [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }],
+    authenticatorSelection: { residentKey: "required", userVerification: "required" },
+    attestation: "none",
+    excludeCredentials: mode === "exclude" ? stored().map(c => ({ type: "public-key", id: fromB64url(c.id) })) : [],
+    extensions: { credProps: true },
+    timeout: 120000,
+  };
+  const credential = await navigator.credentials.create({ publicKey: options });
+  const response = credential.response;
+  const clientData = checkClientData(response.clientDataJSON, "webauthn.create", challenge);
+  const attestation = decodeCbor(new Uint8Array(response.attestationObject)).value;
+  check(attestation.get("fmt") === "none", "fmt none");
+  check(attestation.get("attStmt").size === 0, "empty attStmt");
+  const authData = attestation.get("authData");
+  check(equal(authData, response.getAuthenticatorData()), "getAuthenticatorData() matches authData");
+  const parsed = await parseAuthData(authData);
+  check(parsed.flags === 0x45, "flags 0x45 (UP UV AT, BE=0 BS=0): " + parsed.flags.toString(16));
+  check(parsed.signCount === 0, "signCount 0");
+  check(equal(parsed.credentialId, credential.rawId), "credentialId matches rawId");
+  check(parsed.credentialId.length === 32, "credentialId length 32");
+  const key = parsed.coseKey;
+  check(key.get(1) === 2 && key.get(3) === -7 && key.get(-1) === 1, "COSE EC2 ES256 P-256");
+  check(key.get(-2).length === 32 && key.get(-3).length === 32, "COSE coordinates are 32 bytes");
+  check(response.getPublicKeyAlgorithm() === -7, "getPublicKeyAlgorithm() is -7");
+  const spki = new Uint8Array(response.getPublicKey());
+  // The uncompressed point at the end of the SPKI must be the COSE key.
+  check(equal(spki.slice(-65), concat([4], key.get(-2), key.get(-3))), "SPKI matches the COSE key");
+  const extensions = credential.getClientExtensionResults();
+  check(extensions.credProps && extensions.credProps.rk === true, "credProps.rk is true");
+  check(credential.authenticatorAttachment === "platform", "authenticatorAttachment platform");
+
+  const credentials = stored().filter(c => c.userHandle !== b64url(userId.slice(0, 16)));
+  credentials.push({ id: credential.id, publicKey: b64url(spki), userHandle: b64url(userId.slice(0, 16)), signCount: 0, name: username.value });
+  store(credentials);
+  return {
+    id: credential.id,
+    aaguid: b64url(parsed.aaguid),
+    transports: response.getTransports(),
+    clientData,
+    storedCredentials: stored().length,
+  };
+}
+
+async function login(mode) {
+  const challenge = random(32);
+  const allowCredentials = mode === "allow" ? stored().map(c => ({ type: "public-key", id: fromB64url(c.id) }))
+    : mode === "unknown" ? [{ type: "public-key", id: random(32) }] : [];
+  const credential = await navigator.credentials.get({
+    publicKey: { challenge, rpId: location.hostname, allowCredentials, userVerification: "required", timeout: 120000 },
+  });
+  const response = credential.response;
+  const clientData = checkClientData(response.clientDataJSON, "webauthn.get", challenge);
+  const authData = new Uint8Array(response.authenticatorData);
+  const parsed = await parseAuthData(authData);
+  check(parsed.flags === 0x05, "flags 0x05 (UP UV, BE=0 BS=0): " + parsed.flags.toString(16));
+  const credentials = stored();
+  const record = credentials.find(c => c.id === credential.id);
+  check(record, "a stored credential");
+  check(parsed.signCount > record.signCount, "signCount increases: " + record.signCount + " -> " + parsed.signCount);
+  check(b64url(response.userHandle) === record.userHandle, "userHandle");
+  const key = await crypto.subtle.importKey("spki", fromB64url(record.publicKey), { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
+  const signed = concat(authData, await sha256(response.clientDataJSON));
+  const valid = await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, key, derToRaw(new Uint8Array(response.signature)), signed);
+  check(valid, "signature");
+  record.signCount = parsed.signCount;
+  store(credentials);
+  return { id: credential.id, name: record.name, signCount: parsed.signCount, clientData };
+}
+
+async function run(action, fn) {
+  status.textContent = "RESULT: running " + action;
+  let entry;
+  try {
+    entry = { action, ok: true, result: await fn() };
+  } catch (e) {
+    entry = { action, ok: false, error: e.name + ": " + e.message };
+  }
+  entry.time = new Date().toISOString();
+  status.textContent = "RESULT: " + action + " " + (entry.ok ? "ok" : entry.error);
+  log.textContent = JSON.stringify(entry, null, 2) + "\n" + log.textContent;
+  fetch("/log", { method: "POST", body: JSON.stringify(entry) }).catch(() => {});
+}
+
+const status = document.getElementById("status");
+const log = document.getElementById("log");
+const username = document.getElementById("username");
+document.getElementById("register").onclick = () => run("register", () => register("plain"));
+document.getElementById("register-exclude").onclick = () => run("register-exclude", () => register("exclude"));
+document.getElementById("register-rs256").onclick = () => run("register-rs256", () => register("rs256"));
+document.getElementById("login").onclick = () => run("login", () => login("discoverable"));
+document.getElementById("login-allow").onclick = () => run("login-allow", () => login("allow"));
+document.getElementById("login-unknown").onclick = () => run("login-unknown", () => login("unknown"));
+document.getElementById("clear").onclick = () => { store([]); status.textContent = "RESULT: cleared"; };
+</script>
+</body>
+</html>
