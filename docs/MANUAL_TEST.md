@@ -1,6 +1,6 @@
 # Manual Test Procedures
 
-Turns DESIGN.md §8.2 and §9 into procedures to run on a device. The "Emulator" column of each item is what the agent checked on an emulator (Android 37 / Google Play image, Chrome 145.0.7632.218). **The Keystore of the emulator is a software implementation, so creating a passkey always fails because of S-5** (DECISIONS.md D-018). Items involving biometrics, signing, or authentication can only be checked on a device.
+Turns DESIGN.md §8.2 and §9 into procedures to run on a device. The "Emulator" column of each item is what the agent checked on an emulator (Android 37 / Google Play image, Chrome 145.0.7632.218). **The Keystore of the emulator is a software implementation, so creating a passkey always fails because of S-5** (DECISIONS.md D-018). Items involving biometrics, signing, or authentication can only be checked on a device. The "Device" column is what was checked on a Pixel 10 Pro Fold (Android 17, Chrome 158.0.8127.2, debug build) on 2026-10-31.
 
 ## 0. Preparation
 
@@ -49,20 +49,20 @@ apksigner sign --ks <release keystore> --out fudo-release.apk app/build/outputs/
 
 ## 1. §8.2 Checklist
 
-| # | Item | Procedure | Expected result | Emulator |
-|---|---|---|---|---|
-| 1 | Create → sign in → signCount increases | On the local RP, "Register (ES256, RS256)" → choose FudoKey → fingerprint. Then "Sign in (discoverable)" twice. Also Register → Authenticate on webauthn.io | The creation and each sign-in are `ok`. signCount goes 1, 2. Sign count and Last used on the management screen are updated | Checked that the creation request shows the FudoKey entry, that the key generation fails with SOFTWARE after the selection, and that Chrome gets an error (D-018). Nothing after that is checked |
-| 2 | Creating again for the same user replaces the credential | On the local RP, "Register" again with the same user name | The management screen still has one credential for that RP and user, with a newer Created. The old credential cannot sign in | Not checked (cannot create) |
-| 3a | excludeCredentials | After 1, "Register with excludeCredentials = stored" | No FudoKey entry is shown (excluded in the Begin phase). The RP gets InvalidStateError or NotAllowedError | Not checked |
-| 3b | allowCredentials | "Sign in with allowCredentials = stored" and "… = unknown ID" | The former shows the FudoKey entry and can sign in. The latter shows no FudoKey entry | Checked that no FudoKey entry is shown when there is no credential |
-| 3c | A request without ES256 | "Register with RS256 only" | No FudoKey entry is shown | Verified (only the option to use another device is shown) |
-| 4 | Cancelling and failing biometric authentication | Tap "Cancel" on the prompts for creation and sign-in. Touch with a finger that is not enrolled | Cancelling gives the RP NotAllowedError. With a non-matching finger, the prompt stays open and can be retried. Failing until lockout gives the RP an error. After cancelling a creation, no credential is added on the management screen | Not checked |
-| 5 | Adding a fingerprint invalidates the key | After 1, add one fingerprint in the settings → open the management screen of FudoKey → try to sign in | The management screen shows the credential as "Invalidated". It does not appear in the sign-in entries. It can be deleted | Not checked |
-| 6 | Callers other than Chrome | Try 1 in browsers other than Chrome (Firefox, Samsung Internet, Chrome Beta / Dev, etc.). Also try a Credential Manager call from a native app (an app using Digital Asset Links) | No FudoKey entry is shown | Checked with an instrumented test (`CallerVerifierTest`) that a package not in the allowlist, an app with a different signature claiming to be Chrome, and a call without an origin are rejected |
-| 7 | Nothing is included in backups | Run `adb shell bmgr backupnow jp.nya3.fudokey`. Run the device's Google backup, and check that the app is not in the backup contents. If possible, check that there are no credentials after a transfer to a new device (device-to-device transfer) | `Backup is not allowed`. No credentials on the destination | Checked that `bmgr backupnow` returns `Backup is not allowed`, and that the flags of `dumpsys package` do not include ALLOW_BACKUP |
-| 8 | Works in airplane mode | Turn on airplane mode, and do 1 with the local RP (`adb reverse` goes over USB, so it works in airplane mode) | Creation and sign-in work | Checked that there is no `INTERNET` permission (`dumpsys package`). The behavior is not checked |
-| 9 | Deletion | On the management screen, "Delete" → confirmation dialog → fingerprint | It disappears from the list. That credential cannot sign in. Cancelling the prompt does not delete it | Not checked (cannot create credentials) |
-| 10 | Showing StrongBox / TEE | Look at a created credential on the management screen | "Key in StrongBox" on devices with StrongBox (Pixel 3 and later, etc.), "Key in TEE" on devices without it | Not checked |
+| # | Item | Procedure | Expected result | Emulator | Device |
+|---|---|---|---|---|---|
+| 1 | Create → sign in → signCount increases | On the local RP, "Register (ES256, RS256)" → choose FudoKey → fingerprint. Then "Sign in (discoverable)" twice. Also Register → Authenticate on webauthn.io | The creation and each sign-in are `ok`. signCount goes 1, 2. Sign count and Last used on the management screen are updated | Checked that the creation request shows the FudoKey entry, that the key generation fails with SOFTWARE after the selection, and that Chrome gets an error (D-018). Nothing after that is checked | Verified. On the local RP, the creation and two sign-ins are `ok`, signCount 1, 2. Also succeeds on webauthn.io |
+| 2 | Creating again for the same user replaces the credential | On the local RP, "Register" again with the same user name | The management screen still has one credential for that RP and user, with a newer Created. The old credential cannot sign in | Not checked (cannot create) | Verified. It is replaced and stays one credential on the management screen. Signing in with the old credential was not tried (it no longer exists) |
+| 3a | excludeCredentials | After 1, "Register with excludeCredentials = stored" | No FudoKey entry is shown (excluded in the Begin phase). The RP gets InvalidStateError or NotAllowedError | Not checked | Verified. NotAllowedError |
+| 3b | allowCredentials | "Sign in with allowCredentials = stored" and "… = unknown ID" | The former shows the FudoKey entry and can sign in. The latter shows no FudoKey entry | Checked that no FudoKey entry is shown when there is no credential | Verified. The former can sign in, and the latter gets NotAllowedError |
+| 3c | A request without ES256 | "Register with RS256 only" | No FudoKey entry is shown | Verified (only the option to use another device is shown) | Verified. NotAllowedError |
+| 4 | Cancelling and failing biometric authentication | Tap "Cancel" on the prompts for creation and sign-in. Touch with a finger that is not enrolled | Cancelling gives the RP NotAllowedError. With a non-matching finger, the prompt stays open and can be retried. Failing until lockout gives the RP an error. After cancelling a creation, no credential is added on the management screen | Not checked | Verified (lockout not checked). On a device with both face and fingerprint enrolled, a non-matching finger pauses the BiometricPrompt, and even the right finger is ignored until "Try again" is tapped (system behavior) |
+| 5 | Adding a fingerprint invalidates the key | After 1, add one fingerprint in the settings → open the management screen of FudoKey → try to sign in | The management screen shows the credential as "Invalidated". It does not appear in the sign-in entries. It can be deleted | Not checked | Not checked |
+| 6 | Callers other than Chrome | Try 1 in browsers other than Chrome (Firefox, Samsung Internet, Chrome Beta / Dev, etc.). Also try a Credential Manager call from a native app (an app using Digital Asset Links) | No FudoKey entry is shown | Checked with an instrumented test (`CallerVerifierTest`) that a package not in the allowlist, an app with a different signature claiming to be Chrome, and a call without an origin are rejected | Not checked (no browser other than Chrome on the device) |
+| 7 | Nothing is included in backups | Run `adb shell bmgr backupnow jp.nya3.fudokey`. Run the device's Google backup, and check that the app is not in the backup contents. If possible, check that there are no credentials after a transfer to a new device (device-to-device transfer) | `Backup is not allowed`. No credentials on the destination | Checked that `bmgr backupnow` returns `Backup is not allowed`, and that the flags of `dumpsys package` do not include ALLOW_BACKUP | `bmgr backupnow` gives `Backup is not allowed`, and the flags do not include ALLOW_BACKUP. The Google backup and the transfer are not checked |
+| 8 | Works in airplane mode | Turn on airplane mode, and do 1 with the local RP (`adb reverse` goes over USB, so it works in airplane mode) | Creation and sign-in work | Checked that there is no `INTERNET` permission (`dumpsys package`). The behavior is not checked | Verified |
+| 9 | Deletion | On the management screen, "Delete" → confirmation dialog → fingerprint | It disappears from the list. That credential cannot sign in. Cancelling the prompt does not delete it | Not checked (cannot create credentials) | Verified. Cancelling does not delete it, it is deleted after the fingerprint, and it does not appear in the sign-in entries |
+| 10 | Showing StrongBox / TEE | Look at a created credential on the management screen | "Key in StrongBox" on devices with StrongBox (Pixel 3 and later, etc.), "Key in TEE" on devices without it | Not checked | Verified. "Key in StrongBox" |
 
 ## 2. §9 Open Questions
 
@@ -75,6 +75,8 @@ FudoKey returns `e30` (the base64url of `{}`) in `clientDataJSON` (D-003).
 3. Creation and sign-in also succeed on webauthn.io.
 
 If `clientData` is still `{}`, Chrome did not replace it. In that case, the RP's verification fails.
+
+With Chrome 158 on a device, both the local RP and webauthn.io succeeded, confirming that Chrome replaces it with the real clientDataJSON.
 
 ### 9.2 Single tap on Android 15
 
@@ -102,12 +104,14 @@ Not implemented (D-019). The procedure to verify it:
 
 2. `Signer #1 certificate SHA-256 digest` matches the value in `app/src/main/assets/privileged_allowlist.json` (without the colons, in lowercase).
 
-With Chrome 145.0.7632.218 on the emulator, it matched with `f0fd6c5b410f25cb25c3b53346c8972fae30f8ee7411df910480ad6b2d60db83`. That the FudoKey entry appeared for a request from Chrome on the emulator also shows that `getOrigin()` judged Chrome as privileged.
+With Chrome 145.0.7632.218 on the emulator, it matched with `f0fd6c5b410f25cb25c3b53346c8972fae30f8ee7411df910480ad6b2d60db83`. That the FudoKey entry appeared for a request from Chrome on the emulator also shows that `getOrigin()` judged Chrome as privileged. With Chrome 158.0.8127.2 on a device, it also matched with the same value.
 
 ### 9.4 Chrome accepts BE = 0 / BS = 0
 
 1. Create and sign in on the local RP. The page verifies that the flags are `0x45` at creation and `0x05` at authentication.
 2. Creation and sign-in also succeed on webauthn.io.
+
+With Chrome 158 on a device, both the local RP and webauthn.io succeeded.
 
 ## 3. Summary of what was checked on the emulator
 
@@ -131,3 +135,5 @@ With Chrome 145.0.7632.218 on the emulator, it matched with `f0fd6c5b410f25cb25c
 - E2E with Chrome stable and a real RP (webauthn.io), §9.1 / §9.4
 - The certificate of Chrome stable on a device (§9.3)
 - Single tap (§9.2)
+
+What remains after the device check on 2026-10-31: 5 and 6 of §8.2, the lockout of 4, the Google backup and the transfer of 7, and §9.2.
