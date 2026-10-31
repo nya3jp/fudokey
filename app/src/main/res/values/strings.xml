@@ -1,4 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Fudo</string>
+    <string name="provider_subtitle">Passkeys that never leave this device</string>
+    <string name="create_entry_description">Stored on this device only, never synced</string>
+
+    <string name="prompt_create_title">Create a passkey for %1$s</string>
+    <string name="prompt_get_title">Sign in to %1$s</string>
+
+    <string name="error_no_biometric">Enroll a strong biometric, such as a fingerprint, to create passkeys.</string>
+    <string name="error_key_generation">Cannot create a key in secure hardware.</string>
+    <string name="error_biometric">Biometric authentication failed.</string>
+    <string name="error_key_invalidated">This passkey can no longer be used, as the biometrics of the device changed.</string>
 </resources>

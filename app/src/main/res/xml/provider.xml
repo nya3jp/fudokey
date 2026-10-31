@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The settingsActivity is a class name, which does not depend on the debug applicationIdSuffix. -->
+<credential-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:settingsActivity="jp.nya3.fudokey.ui.ManageActivity"
+    android:settingsSubtitle="@string/provider_subtitle">
+    <capabilities>
+        <capability name="androidx.credentials.TYPE_PUBLIC_KEY_CREDENTIAL" />
+    </capabilities>
+</credential-provider>
