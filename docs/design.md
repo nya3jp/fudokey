@@ -3,7 +3,7 @@
 | Item | Value |
 |---|---|
 | Project name | Fudo (Japanese *fudō*, "immovable": a key that never leaves the device; also a pun on FIDO) |
-| Display name | Fudo (shown in the selector UI of Credential Manager; may be changed) |
+| Display name | FudoKey (shown in the selector UI of Credential Manager; may be changed) |
 | applicationId | `jp.nya3.fudokey` (**must not be changed**; see S-11) |
 
 ## 0. Purpose

@@ -166,3 +166,10 @@ Records the decisions made during the implementation, following design.md §10.3
 - Decision: Deleting from the management screen goes "biometric authentication → delete the DB row → delete the Keystore key". Creation goes "generate the key → self-test → save to the DB", and deletes the key if anything fails before the save. In both, if the process is killed midway, a key without a DB row (an orphaned key) may remain. Orphaned keys are never used, and no secret leaves the device, so no automatic cleanup is implemented (to avoid adding more code that deletes existing keys).
 - Reversibility: High. If a cleanup is needed, code that enumerates the `pk_` aliases missing from the DB and deletes them can be added later.
 - Category: Informational
+
+## D-022 Change the display name to FudoKey (2026-10-31)
+
+- Context: On the owner's instruction, the display name was changed from Fudo to FudoKey (the "Display name" in the table of design.md is also updated).
+- Decision: Changed `app_name` (the launcher, the provider list in the device settings, the UI of Credential Manager, the title of the management screen), and the name in the documents and the local RP. The applicationId (`jp.nya3.fudokey`), the namespace, the theme name (`Theme.Fudo`), `FudoTheme`, and the log tag (`Fudo`) are identifiers that are never displayed, so they are not changed.
+- Reversibility: High. The display name does not affect registered credentials or keys.
+- Category: Informational

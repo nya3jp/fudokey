@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Fudo</string>
+    <string name="app_name">FudoKey</string>
     <string name="provider_subtitle">Passkeys that never leave this device</string>
     <string name="create_entry_description">Stored on this device only, never synced</string>
 

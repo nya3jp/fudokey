@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Fudo local RP</title>
+<title>FudoKey local RP</title>
 <style>
   body { font-family: sans-serif; margin: 16px; }
   button, input { display: block; width: 100%; margin: 6px 0; padding: 10px; font-size: 16px; box-sizing: border-box; }
@@ -12,7 +12,7 @@
 </style>
 </head>
 <body>
-<h1>Fudo local RP</h1>
+<h1>FudoKey local RP</h1>
 <p>A relying party on localhost that verifies the responses as a server would: client data, authenticator data, attestation and signatures. See docs/MANUAL_TEST.md.</p>
 <input id="username" placeholder="user name" value="alice">
 <button id="register">Register (ES256, RS256)</button>
@@ -133,7 +133,7 @@ async function register(mode) {
   const userId = await sha256(enc.encode("fudo-local-rp:" + username.value));
   const options = {
     challenge,
-    rp: { name: "Fudo local RP" },
+    rp: { name: "FudoKey local RP" },
     user: { id: userId.slice(0, 16), name: username.value, displayName: username.value + " (display)" },
     pubKeyCredParams: mode === "rs256" ? [{ type: "public-key", alg: -257 }]
       : [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }],

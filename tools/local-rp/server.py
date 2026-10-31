@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A local relying party for testing Fudo on an emulator or device, without any real site.
+"""A local relying party for testing FudoKey on an emulator or device, without any real site.
 
 Serves index.html on http://localhost:PORT (a secure context, so WebAuthn works) and appends every
 result that the page POSTs to /log to results.jsonl. Forward the port to the device with

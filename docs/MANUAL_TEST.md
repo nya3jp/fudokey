@@ -29,8 +29,8 @@ apksigner sign --ks <release keystore> --out fudo-release.apk app/build/outputs/
 ### 0.2 Device setup
 
 1. Set a screen lock (a PIN or the like), and enroll a fingerprint (a biometric that counts as BIOMETRIC_STRONG).
-2. Open Fudo and tap "Passkey provider settings". Turn on Fudo under "Additional services" in "Passwords & passkeys".
-3. Check that tapping the Fudo item on the same screen opens the management screen of Fudo (`settingsActivity`).
+2. Open FudoKey and tap "Passkey provider settings". Turn on FudoKey under "Additional services" in "Passwords & passkeys".
+3. Check that tapping the FudoKey item on the same screen opens the management screen of FudoKey (`settingsActivity`).
 
 ### 0.3 RPs for testing
 
@@ -51,14 +51,14 @@ apksigner sign --ks <release keystore> --out fudo-release.apk app/build/outputs/
 
 | # | Item | Procedure | Expected result | Emulator |
 |---|---|---|---|---|
-| 1 | Create → sign in → signCount increases | On the local RP, "Register (ES256, RS256)" → choose Fudo → fingerprint. Then "Sign in (discoverable)" twice. Also Register → Authenticate on webauthn.io | The creation and each sign-in are `ok`. signCount goes 1, 2. Sign count and Last used on the management screen are updated | Checked that the creation request shows the Fudo entry, that the key generation fails with SOFTWARE after the selection, and that Chrome gets an error (D-018). Nothing after that is checked |
+| 1 | Create → sign in → signCount increases | On the local RP, "Register (ES256, RS256)" → choose FudoKey → fingerprint. Then "Sign in (discoverable)" twice. Also Register → Authenticate on webauthn.io | The creation and each sign-in are `ok`. signCount goes 1, 2. Sign count and Last used on the management screen are updated | Checked that the creation request shows the FudoKey entry, that the key generation fails with SOFTWARE after the selection, and that Chrome gets an error (D-018). Nothing after that is checked |
 | 2 | Creating again for the same user replaces the credential | On the local RP, "Register" again with the same user name | The management screen still has one credential for that RP and user, with a newer Created. The old credential cannot sign in | Not checked (cannot create) |
-| 3a | excludeCredentials | After 1, "Register with excludeCredentials = stored" | No Fudo entry is shown (excluded in the Begin phase). The RP gets InvalidStateError or NotAllowedError | Not checked |
-| 3b | allowCredentials | "Sign in with allowCredentials = stored" and "… = unknown ID" | The former shows the Fudo entry and can sign in. The latter shows no Fudo entry | Checked that no Fudo entry is shown when there is no credential |
-| 3c | A request without ES256 | "Register with RS256 only" | No Fudo entry is shown | Verified (only the option to use another device is shown) |
+| 3a | excludeCredentials | After 1, "Register with excludeCredentials = stored" | No FudoKey entry is shown (excluded in the Begin phase). The RP gets InvalidStateError or NotAllowedError | Not checked |
+| 3b | allowCredentials | "Sign in with allowCredentials = stored" and "… = unknown ID" | The former shows the FudoKey entry and can sign in. The latter shows no FudoKey entry | Checked that no FudoKey entry is shown when there is no credential |
+| 3c | A request without ES256 | "Register with RS256 only" | No FudoKey entry is shown | Verified (only the option to use another device is shown) |
 | 4 | Cancelling and failing biometric authentication | Tap "Cancel" on the prompts for creation and sign-in. Touch with a finger that is not enrolled | Cancelling gives the RP NotAllowedError. With a non-matching finger, the prompt stays open and can be retried. Failing until lockout gives the RP an error. After cancelling a creation, no credential is added on the management screen | Not checked |
-| 5 | Adding a fingerprint invalidates the key | After 1, add one fingerprint in the settings → open the management screen of Fudo → try to sign in | The management screen shows the credential as "Invalidated". It does not appear in the sign-in entries. It can be deleted | Not checked |
-| 6 | Callers other than Chrome | Try 1 in browsers other than Chrome (Firefox, Samsung Internet, Chrome Beta / Dev, etc.). Also try a Credential Manager call from a native app (an app using Digital Asset Links) | No Fudo entry is shown | Checked with an instrumented test (`CallerVerifierTest`) that a package not in the allowlist, an app with a different signature claiming to be Chrome, and a call without an origin are rejected |
+| 5 | Adding a fingerprint invalidates the key | After 1, add one fingerprint in the settings → open the management screen of FudoKey → try to sign in | The management screen shows the credential as "Invalidated". It does not appear in the sign-in entries. It can be deleted | Not checked |
+| 6 | Callers other than Chrome | Try 1 in browsers other than Chrome (Firefox, Samsung Internet, Chrome Beta / Dev, etc.). Also try a Credential Manager call from a native app (an app using Digital Asset Links) | No FudoKey entry is shown | Checked with an instrumented test (`CallerVerifierTest`) that a package not in the allowlist, an app with a different signature claiming to be Chrome, and a call without an origin are rejected |
 | 7 | Nothing is included in backups | Run `adb shell bmgr backupnow jp.nya3.fudokey`. Run the device's Google backup, and check that the app is not in the backup contents. If possible, check that there are no credentials after a transfer to a new device (device-to-device transfer) | `Backup is not allowed`. No credentials on the destination | Checked that `bmgr backupnow` returns `Backup is not allowed`, and that the flags of `dumpsys package` do not include ALLOW_BACKUP |
 | 8 | Works in airplane mode | Turn on airplane mode, and do 1 with the local RP (`adb reverse` goes over USB, so it works in airplane mode) | Creation and sign-in work | Checked that there is no `INTERNET` permission (`dumpsys package`). The behavior is not checked |
 | 9 | Deletion | On the management screen, "Delete" → confirmation dialog → fingerprint | It disappears from the list. That credential cannot sign in. Cancelling the prompt does not delete it | Not checked (cannot create credentials) |
@@ -68,7 +68,7 @@ apksigner sign --ks <release keystore> --out fudo-release.apk app/build/outputs/
 
 ### 9.1 The placeholder of clientDataJSON
 
-Fudo returns `e30` (the base64url of `{}`) in `clientDataJSON` (D-003).
+FudoKey returns `e30` (the base64url of `{}`) in `clientDataJSON` (D-003).
 
 1. Create and sign in on the local RP.
 2. The result is `ok`. The page decodes `clientDataJSON` and verifies `type`, `challenge`, and `origin`. `result.clientData` in the result JSON shows the real clientDataJSON that Chrome put in its place.
@@ -102,7 +102,7 @@ Not implemented (D-019). The procedure to verify it:
 
 2. `Signer #1 certificate SHA-256 digest` matches the value in `app/src/main/assets/privileged_allowlist.json` (without the colons, in lowercase).
 
-With Chrome 145.0.7632.218 on the emulator, it matched with `f0fd6c5b410f25cb25c3b53346c8972fae30f8ee7411df910480ad6b2d60db83`. That the Fudo entry appeared for a request from Chrome on the emulator also shows that `getOrigin()` judged Chrome as privileged.
+With Chrome 145.0.7632.218 on the emulator, it matched with `f0fd6c5b410f25cb25c3b53346c8972fae30f8ee7411df910480ad6b2d60db83`. That the FudoKey entry appeared for a request from Chrome on the emulator also shows that `getOrigin()` judged Chrome as privileged.
 
 ### 9.4 Chrome accepts BE = 0 / BS = 0
 
@@ -111,12 +111,12 @@ With Chrome 145.0.7632.218 on the emulator, it matched with `f0fd6c5b410f25cb25c
 
 ## 3. Summary of what was checked on the emulator
 
-- Fudo appears as "Passkeys that never leave this device" in "Passwords & passkeys" in the device settings, and can be enabled. The button on the management screen opens the same settings screen (`createSettingsPendingIntent()`).
-- The Fudo item on the settings screen opens the management screen (`settingsActivity`; also works with the debug applicationId).
-- For a creation request from Chrome, the CreateEntry of Fudo is shown as "Stored on this device only, never synced". That is, Chrome was judged as privileged by the allowlist, and the origin was obtained (S-1).
+- FudoKey appears as "Passkeys that never leave this device" in "Passwords & passkeys" in the device settings, and can be enabled. The button on the management screen opens the same settings screen (`createSettingsPendingIntent()`).
+- The FudoKey item on the settings screen opens the management screen (`settingsActivity`; also works with the debug applicationId).
+- For a creation request from Chrome, the CreateEntry of FudoKey is shown as "Stored on this device only, never synced". That is, Chrome was judged as privileged by the allowlist, and the origin was obtained (S-1).
 - `CreatePasskeyActivity` with `exported="false"` is launched by a PendingIntent from Credential Manager (S-10).
 - The keys on the emulator are SOFTWARE, so because of S-5 the key is deleted, the creation fails, and Chrome gets an error (D-018).
-- For a request without ES256, and for an authentication request when there is no credential, no Fudo entry is shown.
+- For a request without ES256, and for an authentication request when there is no credential, no FudoKey entry is shown.
 - Backup is refused. There is no `INTERNET` permission.
 - Even in the release build (with R8), parsing requests works, and the app logs nothing (D-016).
 - Instrumented tests: `CallerVerifierTest` (6 tests) and `CredentialDaoTest` (6 tests) all pass.
