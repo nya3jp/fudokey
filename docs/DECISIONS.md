@@ -173,3 +173,10 @@ Records the decisions made during the implementation, following DESIGN.md §10.3
 - Decision: Changed `app_name` (the launcher, the provider list in the device settings, the UI of Credential Manager, the title of the management screen), and the name in the documents and the local RP. The applicationId (`jp.nya3.fudokey`), the namespace, the theme name (`Theme.Fudo`), `FudoTheme`, and the log tag (`Fudo`) are identifiers that are never displayed, so they are not changed.
 - Reversibility: High. The display name does not affect registered credentials or keys.
 - Category: Informational
+
+## D-023 Rename the internal identifiers to FudoKey (2026-11-01)
+
+- Context: Before the repository is published, the identifiers that D-022 left as Fudo would read as a different name to people reading the source.
+- Decision: Renamed the theme (`Theme.Fudo` → `Theme.FudoKey`), `FudoTheme` (→ `FudoKeyTheme`), the log tag (→ `FudoKey`), and the project name in DESIGN.md. The applicationId and the namespace stay as they are (S-11).
+- Reversibility: High. None of them affects registered credentials or keys.
+- Category: Informational

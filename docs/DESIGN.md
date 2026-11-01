@@ -1,8 +1,8 @@
-# Fudo — A Device-Bound Passkey Provider for Android: Requirements and Design Overview
+# FudoKey — A Device-Bound Passkey Provider for Android: Requirements and Design Overview
 
 | Item | Value |
 |---|---|
-| Project name | Fudo (Japanese *fudō*, "immovable": a key that never leaves the device; also a pun on FIDO) |
+| Project name | FudoKey (Japanese *fudō*, "immovable": a key that never leaves the device; also a pun on FIDO) |
 | Display name | FudoKey (shown in the selector UI of Credential Manager; may be changed) |
 | applicationId | `jp.nya3.fudokey` (**must not be changed**; see S-11) |
 

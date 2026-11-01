@@ -72,7 +72,7 @@ class ManageActivity : FragmentActivity() {
         enableEdgeToEdge()
         setContent {
             val credentials by dao.observeAll().collectAsStateWithLifecycle(initialValue = emptyList())
-            FudoTheme {
+            FudoKeyTheme {
                 ManageScreen(
                     credentials = credentials,
                     onOpenProviderSettings = ::openProviderSettings,
@@ -140,7 +140,7 @@ class ManageActivity : FragmentActivity() {
 }
 
 @Composable
-private fun FudoTheme(content: @Composable () -> Unit) {
+private fun FudoKeyTheme(content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme(), content = content)
 }
 

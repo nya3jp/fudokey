@@ -7,7 +7,7 @@ import android.util.Log
  * handle, credential ID or signature (S-8). Release builds log nothing.
  */
 internal object AppLog {
-    private const val TAG = "Fudo"
+    private const val TAG = "FudoKey"
 
     fun w(message: String, throwable: Throwable? = null) {
         if (BuildConfig.DEBUG) Log.w(TAG, message, throwable)

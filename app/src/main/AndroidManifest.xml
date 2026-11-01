@@ -21,7 +21,7 @@
         <activity
             android:name=".ui.ManageActivity"
             android:exported="true"
-            android:theme="@style/Theme.Fudo">
+            android:theme="@style/Theme.FudoKey">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -38,13 +38,13 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|locale|layoutDirection"
             android:excludeFromRecents="true"
             android:exported="false"
-            android:theme="@style/Theme.Fudo.Transparent" />
+            android:theme="@style/Theme.FudoKey.Transparent" />
         <activity
             android:name=".provider.GetPasskeyActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|locale|layoutDirection"
             android:excludeFromRecents="true"
             android:exported="false"
-            android:theme="@style/Theme.Fudo.Transparent" />
+            android:theme="@style/Theme.FudoKey.Transparent" />
 
         <!-- Only the system can bind to it, through the permission. -->
         <service
