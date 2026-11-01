@@ -26,6 +26,12 @@ The release build (applicationId `jp.nya3.fudokey`) is output unsigned. **Always
 apksigner sign --ks <release keystore> --out fudo-release.apk app/build/outputs/apk/release/app-release-unsigned.apk
 ```
 
+Before installing it, check that `Signer #1 certificate SHA-256 digest` matches the SHA-256 fingerprint of the certificate of the release key:
+
+```bash
+apksigner verify -v --print-certs fudo-release.apk
+```
+
 ### 0.2 Device setup
 
 1. Set a screen lock (a PIN or the like), and enroll a fingerprint (a biometric that counts as BIOMETRIC_STRONG).
