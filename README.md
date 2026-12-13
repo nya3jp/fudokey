@@ -36,15 +36,17 @@ for building such a provider.
 
 ## Features
 
-- Creates and uses discoverable WebAuthn credentials (ES256 only), with
-  attestation `none`
+- Creates and uses discoverable WebAuthn credentials, with attestation `none`:
+  ES384 when the site accepts it, otherwise ES256. ES256 keys are in StrongBox
+  when the device has it; ES384 keys are always in the TEE, since StrongBox
+  supports only P-256
 - Requires a strong biometric for every creation and sign-in; no fallback to
   the PIN or the device credential
 - Accepts requests only from Chrome stable, verified against a bundled
   allowlist of its signing certificate
 - No `INTERNET` permission, and excluded from all backups
-- A management screen that lists the passkeys, with their security level, and
-  deletes them
+- A management screen that lists the passkeys, with their security level and
+  algorithm, and deletes them
 
 Not supported: passwords, browsers other than Chrome, native apps, hybrid
 sign-in to other devices with a QR code, and any form of sync, backup, export,

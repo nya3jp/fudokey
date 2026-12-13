@@ -14,12 +14,16 @@ object ResponseJson {
      */
     const val CLIENT_DATA_JSON_PLACEHOLDER = "e30"
 
-    /** Returns `RegistrationResponseJSON`, with [publicKeySpki] the DER SubjectPublicKeyInfo. */
+    /**
+     * Returns `RegistrationResponseJSON`, with [publicKeySpki] the DER SubjectPublicKeyInfo of a key
+     * of [algorithm].
+     */
     fun registration(
         credentialId: ByteArray,
         attestationObject: ByteArray,
         authenticatorData: ByteArray,
         publicKeySpki: ByteArray,
+        algorithm: CredentialAlgorithm,
     ): String {
         val id = Base64Url.encode(credentialId)
         return buildJsonObject {
@@ -32,7 +36,7 @@ object ResponseJson {
                 put("attestationObject", Base64Url.encode(attestationObject))
                 put("authenticatorData", Base64Url.encode(authenticatorData))
                 put("publicKey", Base64Url.encode(publicKeySpki))
-                put("publicKeyAlgorithm", CoseKey.ALG_ES256)
+                put("publicKeyAlgorithm", algorithm.coseAlgorithm)
                 put("transports", buildJsonArray { add(JsonPrimitive("internal")) })
             }
             putJsonObject("clientExtensionResults") {

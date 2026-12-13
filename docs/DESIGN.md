@@ -38,7 +38,7 @@ Implement a FIDO2/WebAuthn passkey provider that is self-contained on a single A
 
 ### 2.1 Creating a passkey (equivalent to navigator.credentials.create)
 
-- F-C1: Creation is possible only when `pubKeyCredParams` contains ES256 (alg = -7). Otherwise, return NotSupportedError.
+- F-C1: Creation is possible only when `pubKeyCredParams` contains ES384 (alg = -35) or ES256 (alg = -7). When it contains ES384, create an ES384 credential whatever the order of the list; otherwise, an ES256 credential. When it contains neither, return NotSupportedError (D-024).
 - F-C2: If `excludeCredentials` contains a credentialId stored for the same rpId, return InvalidStateError (and return no entry in the Begin phase).
 - F-C3: Always store the credential as a discoverable credential (resident key), regardless of `residentKey` / `requireResidentKey`.
 - F-C4: If a credential already exists for the same (rpId, userHandle), replace it by deleting the old credential (the Keystore key and the DB row) after the new one is created successfully.
@@ -55,7 +55,7 @@ Implement a FIDO2/WebAuthn passkey provider that is self-contained on a single A
 
 ### 2.3 Management screen
 
-- A list of credentials (rpId, userName, creation time, last used time, signCount, security level [StrongBox / TEE], invalidation state)
+- A list of credentials (rpId, userName, creation time, last used time, signCount, security level [StrongBox / TEE], algorithm [ES256 / ES384], invalidation state)
 - Deleting a credential (deletes both the Keystore entry and the DB row, with a confirmation dialog; also requires biometric authentication before the deletion)
 - A link to the screen that enables the provider (`CredentialManager.createSettingsPendingIntent()`)
 - Specify this screen as the `settingsActivity` in `provider.xml`
@@ -69,15 +69,16 @@ Implement a FIDO2/WebAuthn passkey provider that is self-contained on a single A
 - S-5 **Key generation parameters** (must not be changed):
   ```kotlin
   KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_SIGN)
-      .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
-      .setDigests(KeyProperties.DIGEST_SHA256)
+      .setAlgorithmParameterSpec(ECGenParameterSpec(curve))   // ES256: "secp256r1" / ES384: "secp384r1"
+      .setDigests(digest)                                     // ES256: DIGEST_SHA256 / ES384: DIGEST_SHA384
       .setUserAuthenticationRequired(true)
       .setUserAuthenticationParameters(0, KeyProperties.AUTH_BIOMETRIC_STRONG)
       .setInvalidatedByBiometricEnrollment(true)
       .setUnlockedDeviceRequired(true)
-      .setIsStrongBoxBacked(true)   // Retry with false only on StrongBoxUnavailableException
+      .setIsStrongBoxBacked(strongBox)
       .build()
   ```
+  ES256: `strongBox = true`, retried with false only on `StrongBoxUnavailableException`. ES384: `strongBox = false`, since StrongBox supports no curve but P-256 (the framework rejects others for it in `initialize()`), so ES384 keys are always in the TEE (D-024).
   After generation, read `KeyInfo.securityLevel` and record it in the DB. If it is `SECURITY_LEVEL_SOFTWARE` or `UNKNOWN`, delete the key and fail the creation.
 - S-6 **Binding biometrics to the key**: Always sign through `BiometricPrompt.CryptoObject(Signature)`. Use only `setAllowedAuthenticators(BIOMETRIC_STRONG)` (`DEVICE_CREDENTIAL` is not allowed). Do not create any path that signs outside the authentication callback.
 - S-7 **No backup**: `android:allowBackup="false"`. Exclude all domains in `dataExtractionRules` / `fullBackupContent`.
@@ -101,7 +102,8 @@ app/
 ├─ webauthn/
 │   ├─ RequestParser               // requestJson → data classes (only the needed fields)
 │   ├─ AuthenticatorData           // rpIdHash / flags / signCount / attestedCredentialData
-│   ├─ CoseKey                     // EC2 P-256 COSE_Key
+│   ├─ CredentialAlgorithm         // ES384 / ES256: curve, COSE identifiers, signature algorithm
+│   ├─ CoseKey                     // EC2 COSE_Key (P-256 / P-384)
 │   ├─ AttestationObject           // fmt=none
 │   ├─ Cbor                        // A minimal encoder
 │   └─ ResponseJson                // Builds the JSON of Registration / Assertion
@@ -127,6 +129,7 @@ app/
 | createdAt / lastUsedAt | Long | epoch millis |
 | securityLevel | Int | The value from KeyInfo |
 | invalidated | Boolean | |
+| algorithm | CredentialAlgorithm | Stored as the COSE identifier (-7 / -35). Added in DB version 2, where the existing credentials become ES256 (-7) |
 
 The DB contains no secrets, so encrypting it is not required. It is still excluded from backups (S-7).
 
@@ -136,7 +139,7 @@ The DB contains no secrets, so encrypting it is not required. It is still exclud
 
 1. **Begin** (Service): Receive `BeginCreatePublicKeyCredentialRequest`. Get the origin with `CallerVerifier` (an empty response if null) → parse requestJson → check F-C1 / F-C2 → return one `CreateEntry`.
 2. **After the selection** (CreatePasskeyActivity): Get the request with `PendingIntentHandler.retrieveProviderCreateCredentialRequest()` → verify the origin again → check F-C1 / F-C2 again.
-3. Generate a credentialId, and generate a key in the Keystore (S-5).
+3. Generate a credentialId, and generate a key of the algorithm chosen by F-C1 in the Keystore (S-5).
 4. With `BiometricSigner`, sign dummy data (e.g. `"selftest" || clientDataHash`) using the Signature bound to the CryptoObject. This confirms both that the key is usable and that UV happened. On failure, delete the key and return an error.
 5. Assemble authenticatorData (flags = UP|UV|AT = `0x45`, signCount = 0) → assemble attestationObject (fmt = none).
 6. Save to the DB (the replacement of F-C4 happens in the same transaction, and the old key is deleted after the commit).
@@ -164,12 +167,13 @@ signCount(4) : big-endian uint32
   credIdLen(2, BE) | credentialId | credentialPublicKey(COSE)
 ```
 
-### 6.2 COSE_Key (EC2 / P-256)
+### 6.2 COSE_Key (EC2 / P-256, P-384)
 
 A canonical CBOR map (key order: 1, 3, -1, -2, -3):
-`{1: 2, 3: -7, -1: 1, -2: x(32 bytes), -3: y(32 bytes)}`
+- ES256: `{1: 2, 3: -7, -1: 1, -2: x(32 bytes), -3: y(32 bytes)}`
+- ES384: `{1: 2, 3: -35, -1: 2, -2: x(48 bytes), -3: y(48 bytes)}`
 
-Convert x and y, the affineX / affineY of `ECPublicKey.w`, to **unsigned, fixed-length 32 bytes** (pad with leading zeros, and strip an extra leading 0x00).
+Convert x and y, the affineX / affineY of `ECPublicKey.w`, to **unsigned, fixed-length** integers of the coordinate size of the curve, 32 or 48 bytes (pad with leading zeros, and strip an extra leading 0x00).
 
 ### 6.3 attestationObject
 
@@ -178,7 +182,7 @@ A canonical CBOR map (key order: "fmt", "attStmt", "authData"):
 
 ### 6.4 Signature
 
-Use the ASN.1 DER output by `SHA256withECDSA` (AndroidKeyStore) as is (no conversion is needed, as it matches the format of WebAuthn ES256).
+Use the ASN.1 DER output by `SHA256withECDSA` (ES256) or `SHA384withECDSA` (ES384) of AndroidKeyStore as is (no conversion is needed, as it matches the format of WebAuthn ES256 / ES384). The signed data is `authenticatorData || clientDataHash` for both; clientDataHash is always SHA-256.
 
 ### 6.5 Response JSON (all binary values are base64url without padding)
 
@@ -214,6 +218,8 @@ Authentication:
 }
 ```
 
+`publicKeyAlgorithm` is -35 for ES384.
+
 `<PLACEHOLDER>` is a placeholder value as the Android documentation instructs, on the assumption that Chrome replaces it with the actual clientDataJSON (the value is verified in §9).
 
 ## 7. Error Handling
@@ -221,7 +227,7 @@ Authentication:
 | Situation | What to return |
 |---|---|
 | The origin cannot be obtained | Begin: an empty response / after the selection: `CreateCredentialUnknownException` / `GetCredentialUnknownException` |
-| A request without ES256 | `CreatePublicKeyCredentialDomException(NotSupportedError)` |
+| A request with neither ES384 nor ES256 | `CreatePublicKeyCredentialDomException(NotSupportedError)` |
 | A match in excludeCredentials | `CreatePublicKeyCredentialDomException(InvalidStateError)` |
 | The user cancels biometric authentication | `CreateCredentialCancellationException` / `GetCredentialCancellationException` |
 | The key has been invalidated | `GetCredentialUnknownException` (set invalidated to true in the DB) |
@@ -234,9 +240,9 @@ Check the exact exception class names against the version of androidx.credential
 ### 8.1 JVM unit tests (`webauthn/`)
 
 - CBOR encoder: the test vectors of RFC 8949 Appendix A (limited to the types in use)
-- COSE_Key: fixed-length conversion when x / y starts with 0x00
+- COSE_Key: fixed-length conversion when x / y starts with 0x00, for both P-256 and P-384
 - authenticatorData: field offsets and flags
-- **Compatibility test**: Build a clientDataJSON in the test, and generate registration and authentication responses using its hash as clientDataHash (software keys on the JVM are fine, in test code only). Verify them with webauthn4j or Yubico java-webauthn-server, and check that they pass.
+- **Compatibility test**: Build a clientDataJSON in the test, and generate registration and authentication responses using its hash as clientDataHash (software keys on the JVM are fine, in test code only). Verify them with webauthn4j or Yubico java-webauthn-server, and check that they pass, for each of ES256 and ES384.
 
 ### 8.2 Device tests (manual checklist)
 

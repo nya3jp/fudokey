@@ -31,19 +31,20 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.junit.runners.Parameterized
 
 /**
  * Verifies the responses with webauthn4j as a relying party does (design §8.1). The test plays the
  * part of Chrome, which hashes its own clientDataJSON and puts it in place of the placeholder, and
- * of the Keystore, with a software key that only this test creates.
+ * of the Keystore, with a software key that only this test creates. Runs for each algorithm.
  */
-class CompatibilityTest {
+@RunWith(Parameterized::class)
+class CompatibilityTest(private val algorithm: CredentialAlgorithm) {
     private val rpId = "example.com"
     private val origin = "https://example.com"
     private val manager = WebAuthnManager.createNonStrictWebAuthnManager()
-    private val keyPair: KeyPair = KeyPairGenerator.getInstance("EC")
-        .apply { initialize(ECGenParameterSpec("secp256r1")) }
-        .generateKeyPair()
+    private val keyPair: KeyPair = generateKeyPair(algorithm)
     private val credentialId = ByteArray(32).also { SecureRandom().nextBytes(it) }
     private val userHandle = byteArrayOf(1, 2, 3, 4)
 
@@ -53,6 +54,7 @@ class CompatibilityTest {
 
         val attestedCredentialData = registration.attestationObject!!.authenticatorData.attestedCredentialData!!
         assertArrayEquals(credentialId, attestedCredentialData.credentialId)
+        assertEquals(coseAlgorithmIdentifier(), attestedCredentialData.coseKey.algorithm)
         assertEquals(AuthenticatorData.AAGUID.toString(), attestedCredentialData.aaguid.toString())
         assertTrue(registration.attestationObject!!.attestationStatement is NoneAttestationStatement)
         val authenticatorData = registration.attestationObject!!.authenticatorData
@@ -106,7 +108,7 @@ class CompatibilityTest {
         val response = json["response"]!!.jsonObject
         assertEquals(ResponseJson.CLIENT_DATA_JSON_PLACEHOLDER, response["clientDataJSON"]!!.jsonPrimitive.content)
         assertEquals("{}", String(Base64Url.decode(ResponseJson.CLIENT_DATA_JSON_PLACEHOLDER)))
-        assertEquals(JsonPrimitive(-7), response["publicKeyAlgorithm"])
+        assertEquals(JsonPrimitive(algorithm.coseAlgorithm), response["publicKeyAlgorithm"])
         assertTrue(json["clientExtensionResults"]!!.jsonObject["credProps"]!!.jsonObject["rk"]!!.jsonPrimitive.boolean)
         assertArrayEquals(keyPair.public.encoded, Base64Url.decode(response["publicKey"]!!.jsonPrimitive.content))
         val assertion = Json.parseToJsonElement(
@@ -122,7 +124,7 @@ class CompatibilityTest {
             json,
             RegistrationParameters(
                 serverProperty(challenge),
-                listOf(PublicKeyCredentialParameters(PublicKeyCredentialType.PUBLIC_KEY, COSEAlgorithmIdentifier.ES256)),
+                listOf(PublicKeyCredentialParameters(PublicKeyCredentialType.PUBLIC_KEY, coseAlgorithmIdentifier())),
                 true,
                 true,
             ),
@@ -131,10 +133,10 @@ class CompatibilityTest {
 
     private fun registrationJson(): String {
         val authenticatorData = AuthenticatorData.forRegistration(
-            rpId, credentialId, CoseKey.encodeEs256(keyPair.public as ECPublicKey),
+            rpId, credentialId, CoseKey.encode(keyPair.public as ECPublicKey, algorithm),
         )
         return ResponseJson.registration(
-            credentialId, AttestationObject.encodeNone(authenticatorData), authenticatorData, keyPair.public.encoded,
+            credentialId, AttestationObject.encodeNone(authenticatorData), authenticatorData, keyPair.public.encoded, algorithm,
         )
     }
 
@@ -142,7 +144,7 @@ class CompatibilityTest {
         val clientData = clientDataJson("webauthn.get", challenge)
         val clientDataHash = MessageDigest.getInstance("SHA-256").digest(clientData)
         val authenticatorData = AuthenticatorData.forAssertion(rpId, signCount)
-        val signature = Signature.getInstance("SHA256withECDSA").run {
+        val signature = Signature.getInstance(algorithm.signatureAlgorithm).run {
             initSign(keyPair.private)
             update(authenticatorData + clientDataHash)
             sign()
@@ -158,5 +160,19 @@ class CompatibilityTest {
     private fun serverProperty(challenge: ByteArray) =
         ServerProperty.builder().origin(Origin(origin)).rpId(rpId).challenge(DefaultChallenge(challenge)).build()
 
+    private fun generateKeyPair(algorithm: CredentialAlgorithm): KeyPair {
+        val generator = KeyPairGenerator.getInstance("EC")
+        generator.initialize(ECGenParameterSpec(algorithm.curveName))
+        return generator.generateKeyPair()
+    }
+
+    private fun coseAlgorithmIdentifier() = COSEAlgorithmIdentifier.create(algorithm.coseAlgorithm)
+
     private fun String.quoted() = "\"$this\""
+
+    companion object {
+        @JvmStatic
+        @Parameterized.Parameters(name = "{0}")
+        fun algorithms(): List<CredentialAlgorithm> = CredentialAlgorithm.entries
+    }
 }

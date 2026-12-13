@@ -41,6 +41,11 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    sourceSets {
+        // The exported schemas, for the migration tests.
+        getByName("androidTest").assets.directories.add("$projectDir/schemas")
+    }
+
     lint {
         warningsAsErrors = true
         abortOnError = true
@@ -77,4 +82,5 @@ dependencies {
     androidTestImplementation(libs.junit4)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.room.testing)
 }

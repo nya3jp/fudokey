@@ -16,8 +16,11 @@ class CreationRequest(
     val userHandle: ByteArray,
     val userName: String,
     val userDisplayName: String,
-    /** Whether `pubKeyCredParams` offers ES256 (F-C1). */
-    val offersEs256: Boolean,
+    /**
+     * The algorithm of the new credential: the most preferred of [CredentialAlgorithm] that
+     * `pubKeyCredParams` offers, whatever its order there, or null if it offers none (F-C1).
+     */
+    val algorithm: CredentialAlgorithm?,
     val excludeCredentialIds: List<ByteArray>,
 )
 
@@ -47,7 +50,7 @@ object RequestParser {
             userHandle = userHandle,
             userName = options.user.name,
             userDisplayName = options.user.displayName,
-            offersEs256 = options.pubKeyCredParams.any { it.type == TYPE_PUBLIC_KEY && it.alg == CoseKey.ALG_ES256 },
+            algorithm = selectAlgorithm(options.pubKeyCredParams),
             excludeCredentialIds = decodeDescriptors(options.excludeCredentials, "excludeCredentials"),
         )
     }
@@ -61,6 +64,11 @@ object RequestParser {
             rpId = rpId,
             allowCredentialIds = decodeDescriptors(options.allowCredentials, "allowCredentials"),
         )
+    }
+
+    private fun selectAlgorithm(params: List<CredParamJson>): CredentialAlgorithm? {
+        val offered = params.filter { it.type == TYPE_PUBLIC_KEY }.map { it.alg }.toSet()
+        return CredentialAlgorithm.entries.firstOrNull { it.coseAlgorithm in offered }
     }
 
     private inline fun <reified T> decode(requestJson: String): T =

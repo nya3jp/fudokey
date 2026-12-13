@@ -3,6 +3,7 @@ package jp.nya3.fudokey.data
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import jp.nya3.fudokey.webauthn.CredentialAlgorithm
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -38,6 +39,7 @@ class CredentialDaoTest {
             lastUsedAt = lastUsedAt,
             securityLevel = 1,
             invalidated = false,
+            algorithm = CredentialAlgorithm.ES256,
         )
 
     @Test
@@ -100,10 +102,13 @@ class CredentialDaoTest {
     fun keepsBinaryColumns() = runBlocking {
         val id = ByteArray(32) { (it * 7).toByte() }
         dao.insertReplacingUser(
-            CredentialEntity(id, "pk_x", "example.com", byteArrayOf(0, -1, 2), "n", "d", 0, 1, 2, 2, false),
+            CredentialEntity(
+                id, "pk_x", "example.com", byteArrayOf(0, -1, 2), "n", "d", 0, 1, 2, 2, false, CredentialAlgorithm.ES384,
+            ),
         )
         val stored = dao.findById(id.copyOf())!!
         assertArrayEquals(id, stored.credentialId)
         assertArrayEquals(byteArrayOf(0, -1, 2), stored.userHandle)
+        assertEquals(CredentialAlgorithm.ES384, stored.algorithm)
     }
 }

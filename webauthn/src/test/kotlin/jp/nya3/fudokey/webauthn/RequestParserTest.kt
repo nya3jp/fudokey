@@ -3,6 +3,7 @@ package jp.nya3.fudokey.webauthn
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -34,17 +35,30 @@ class RequestParserTest {
         assertArrayEquals(byteArrayOf(1, 2, 3), request.userHandle)
         assertEquals("alice", request.userName)
         assertEquals("Alice", request.userDisplayName)
-        assertTrue(request.offersEs256)
+        assertEquals(CredentialAlgorithm.ES256, request.algorithm)
         // The descriptor of an unknown type is ignored, even with an invalid ID.
         assertEquals(1, request.excludeCredentialIds.size)
         assertArrayEquals(byteArrayOf(4, 5, 6), request.excludeCredentialIds[0])
     }
 
     @Test
-    fun creationWithoutEs256DoesNotOfferIt() {
-        assertFalse(RequestParser.parseCreation(creationJson(params = """[{"type": "public-key", "alg": -257}]""")).offersEs256)
-        assertFalse(RequestParser.parseCreation(creationJson(params = """[{"type": "other", "alg": -7}]""")).offersEs256)
-        assertFalse(RequestParser.parseCreation(creationJson(params = "[]")).offersEs256)
+    fun creationPrefersEs384WhateverItsOrder() {
+        val es384First = """[{"type": "public-key", "alg": -35}, {"type": "public-key", "alg": -7}]"""
+        val es256First = """[{"type": "public-key", "alg": -7}, {"type": "public-key", "alg": -257}, {"type": "public-key", "alg": -35}]"""
+        assertEquals(CredentialAlgorithm.ES384, RequestParser.parseCreation(creationJson(params = es384First)).algorithm)
+        assertEquals(CredentialAlgorithm.ES384, RequestParser.parseCreation(creationJson(params = es256First)).algorithm)
+        val es384Only = """[{"type": "public-key", "alg": -35}]"""
+        assertEquals(CredentialAlgorithm.ES384, RequestParser.parseCreation(creationJson(params = es384Only)).algorithm)
+    }
+
+    @Test
+    fun creationWithoutSupportedAlgorithmHasNone() {
+        assertNull(RequestParser.parseCreation(creationJson(params = """[{"type": "public-key", "alg": -257}]""")).algorithm)
+        assertNull(RequestParser.parseCreation(creationJson(params = """[{"type": "other", "alg": -7}]""")).algorithm)
+        // ES384 of an unknown type does not count, so the ES256 of type public-key is chosen.
+        val otherEs384 = """[{"type": "other", "alg": -35}, {"type": "public-key", "alg": -7}]"""
+        assertEquals(CredentialAlgorithm.ES256, RequestParser.parseCreation(creationJson(params = otherEs384)).algorithm)
+        assertNull(RequestParser.parseCreation(creationJson(params = "[]")).algorithm)
     }
 
     @Test

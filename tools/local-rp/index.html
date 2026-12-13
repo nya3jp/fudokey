@@ -16,6 +16,7 @@
 <p>A relying party on localhost that verifies the responses as a server would: client data, authenticator data, attestation and signatures. See docs/MANUAL_TEST.md.</p>
 <input id="username" placeholder="user name" value="alice">
 <button id="register">Register (ES256, RS256)</button>
+<button id="register-es384">Register (ES256, ES384, RS256)</button>
 <button id="register-exclude">Register with excludeCredentials = stored</button>
 <button id="register-rs256">Register with RS256 only</button>
 <button id="login">Sign in (discoverable)</button>
@@ -48,6 +49,12 @@ function concat(...parts) {
 }
 async function sha256(data) { return new Uint8Array(await crypto.subtle.digest("SHA-256", data)); }
 function check(condition, message) { if (!condition) throw new Error("check failed: " + message); }
+
+// The COSE algorithms that FudoKey creates, with their curves.
+const ALGORITHMS = {
+  "-7": { name: "ES256", crv: 1, size: 32, namedCurve: "P-256", hash: "SHA-256" },
+  "-35": { name: "ES384", crv: 2, size: 48, namedCurve: "P-384", hash: "SHA-384" },
+};
 
 function stored() {
   try { return JSON.parse(localStorage.getItem(STORE)) || []; } catch (e) { return []; }
@@ -111,8 +118,8 @@ function checkClientData(clientDataJSON, type, challenge) {
   return clientData;
 }
 
-// WebCrypto takes ECDSA signatures as r || s, each 32 bytes; WebAuthn gives ASN.1 DER.
-function derToRaw(der) {
+// WebCrypto takes ECDSA signatures as r || s, each of the size of a coordinate; WebAuthn gives ASN.1 DER.
+function derToRaw(der, size) {
   check(der[0] === 0x30, "DER sequence");
   let pos = 2;
   const parts = [];
@@ -121,9 +128,9 @@ function derToRaw(der) {
     const length = der[pos + 1];
     let n = der.slice(pos + 2, pos + 2 + length);
     pos += 2 + length;
-    while (n.length > 32 && n[0] === 0) n = n.slice(1);
-    check(n.length <= 32, "integer size");
-    parts.push(concat(new Uint8Array(32 - n.length), n));
+    while (n.length > size && n[0] === 0) n = n.slice(1);
+    check(n.length <= size, "integer size");
+    parts.push(concat(new Uint8Array(size - n.length), n));
   }
   return concat(...parts);
 }
@@ -136,6 +143,8 @@ async function register(mode) {
     rp: { name: "FudoKey local RP" },
     user: { id: userId.slice(0, 16), name: username.value, displayName: username.value + " (display)" },
     pubKeyCredParams: mode === "rs256" ? [{ type: "public-key", alg: -257 }]
+      // ES384 after ES256: FudoKey chooses ES384 whatever the order.
+      : mode === "es384" ? [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -35 }, { type: "public-key", alg: -257 }]
       : [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }],
     authenticatorSelection: { residentKey: "required", userVerification: "required" },
     attestation: "none",
@@ -157,21 +166,26 @@ async function register(mode) {
   check(equal(parsed.credentialId, credential.rawId), "credentialId matches rawId");
   check(parsed.credentialId.length === 32, "credentialId length 32");
   const key = parsed.coseKey;
-  check(key.get(1) === 2 && key.get(3) === -7 && key.get(-1) === 1, "COSE EC2 ES256 P-256");
-  check(key.get(-2).length === 32 && key.get(-3).length === 32, "COSE coordinates are 32 bytes");
-  check(response.getPublicKeyAlgorithm() === -7, "getPublicKeyAlgorithm() is -7");
+  const expectedAlg = mode === "es384" ? -35 : -7;
+  const alg = ALGORITHMS[expectedAlg];
+  check(key.get(1) === 2 && key.get(3) === expectedAlg && key.get(-1) === alg.crv, "COSE EC2 " + alg.name + " " + alg.namedCurve);
+  check(key.get(-2).length === alg.size && key.get(-3).length === alg.size, "COSE coordinates are " + alg.size + " bytes");
+  check(response.getPublicKeyAlgorithm() === expectedAlg, "getPublicKeyAlgorithm() is " + expectedAlg);
   const spki = new Uint8Array(response.getPublicKey());
   // The uncompressed point at the end of the SPKI must be the COSE key.
-  check(equal(spki.slice(-65), concat(new Uint8Array([4]), key.get(-2), key.get(-3))), "SPKI matches the COSE key");
+  check(equal(spki.slice(-(1 + 2 * alg.size)), concat(new Uint8Array([4]), key.get(-2), key.get(-3))), "SPKI matches the COSE key");
+  // The SPKI must also be a key of the curve.
+  await crypto.subtle.importKey("spki", spki, { name: "ECDSA", namedCurve: alg.namedCurve }, false, ["verify"]);
   const extensions = credential.getClientExtensionResults();
   check(extensions.credProps && extensions.credProps.rk === true, "credProps.rk is true");
   check(credential.authenticatorAttachment === "platform", "authenticatorAttachment platform");
 
   const credentials = stored().filter(c => c.userHandle !== b64url(userId.slice(0, 16)));
-  credentials.push({ id: credential.id, publicKey: b64url(spki), userHandle: b64url(userId.slice(0, 16)), signCount: 0, name: username.value });
+  credentials.push({ id: credential.id, publicKey: b64url(spki), alg: expectedAlg, userHandle: b64url(userId.slice(0, 16)), signCount: 0, name: username.value });
   store(credentials);
   return {
     id: credential.id,
+    alg: alg.name,
     aaguid: b64url(parsed.aaguid),
     transports: response.getTransports(),
     clientData,
@@ -196,13 +210,15 @@ async function login(mode) {
   check(record, "a stored credential");
   check(parsed.signCount > record.signCount, "signCount increases: " + record.signCount + " -> " + parsed.signCount);
   check(b64url(response.userHandle) === record.userHandle, "userHandle");
-  const key = await crypto.subtle.importKey("spki", fromB64url(record.publicKey), { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
+  // Records stored before ES384 have no alg, and are ES256.
+  const alg = ALGORITHMS[record.alg || -7];
+  const key = await crypto.subtle.importKey("spki", fromB64url(record.publicKey), { name: "ECDSA", namedCurve: alg.namedCurve }, false, ["verify"]);
   const signed = concat(authData, await sha256(response.clientDataJSON));
-  const valid = await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, key, derToRaw(new Uint8Array(response.signature)), signed);
+  const valid = await crypto.subtle.verify({ name: "ECDSA", hash: alg.hash }, key, derToRaw(new Uint8Array(response.signature), alg.size), signed);
   check(valid, "signature");
   record.signCount = parsed.signCount;
   store(credentials);
-  return { id: credential.id, name: record.name, signCount: parsed.signCount, clientData };
+  return { id: credential.id, name: record.name, alg: alg.name, signCount: parsed.signCount, clientData };
 }
 
 async function run(action, fn) {
@@ -223,6 +239,7 @@ const status = document.getElementById("status");
 const log = document.getElementById("log");
 const username = document.getElementById("username");
 document.getElementById("register").onclick = () => run("register", () => register("plain"));
+document.getElementById("register-es384").onclick = () => run("register-es384", () => register("es384"));
 document.getElementById("register-exclude").onclick = () => run("register-exclude", () => register("exclude"));
 document.getElementById("register-rs256").onclick = () => run("register-rs256", () => register("rs256"));
 document.getElementById("login").onclick = () => run("login", () => login("discoverable"));

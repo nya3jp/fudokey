@@ -116,7 +116,7 @@ class PasskeyProviderService : CredentialProviderService() {
             return empty
         }
         // CreatePasskeyActivity reports these errors if they still hold once the entry is selected.
-        if (!creation.offersEs256) return empty
+        if (creation.algorithm == null) return empty
         val storedIds = dao.findByRpId(creation.rpId).map { it.credentialId }
         if (CredentialSelection.isExcluded(storedIds, creation.excludeCredentialIds)) return empty
 

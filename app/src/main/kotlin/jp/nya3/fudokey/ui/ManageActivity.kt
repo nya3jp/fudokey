@@ -94,7 +94,7 @@ class ManageActivity : FragmentActivity() {
     private suspend fun markInvalidatedKeys() {
         for (credential in dao.findValid()) {
             val usable = try {
-                withContext(Dispatchers.IO) { KeystoreKeys.isUsable(credential.keystoreAlias) }
+                withContext(Dispatchers.IO) { KeystoreKeys.isUsable(credential.keystoreAlias, credential.algorithm) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -201,7 +201,10 @@ private fun CredentialCard(credential: CredentialEntity, onDelete: () -> Unit) {
             Text(stringResource(R.string.created_at, formatTime(credential.createdAt)), style = MaterialTheme.typography.bodySmall)
             Text(stringResource(R.string.last_used_at, formatTime(credential.lastUsedAt)), style = MaterialTheme.typography.bodySmall)
             Text(stringResource(R.string.sign_count, credential.signCount), style = MaterialTheme.typography.bodySmall)
-            Text(stringResource(securityLevelName(credential.securityLevel)), style = MaterialTheme.typography.bodySmall)
+            Text(
+                stringResource(securityLevelName(credential.securityLevel)) + " · " + credential.algorithm.name,
+                style = MaterialTheme.typography.bodySmall,
+            )
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 if (credential.invalidated) {
                     Text(
