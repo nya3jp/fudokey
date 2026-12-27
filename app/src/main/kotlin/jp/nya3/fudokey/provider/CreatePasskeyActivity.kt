@@ -31,6 +31,7 @@ import jp.nya3.fudokey.webauthn.CredentialSelection
 import jp.nya3.fudokey.webauthn.InvalidRequestException
 import jp.nya3.fudokey.webauthn.RequestParser
 import jp.nya3.fudokey.webauthn.ResponseJson
+import jp.nya3.fudokey.webauthn.SigningAlgorithm
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -76,9 +77,8 @@ class CreatePasskeyActivity : ProviderActivity() {
             AppLog.w("Invalid creation request", e)
             throw CreateCredentialUnknownException("Invalid request")
         }
-        if (!creation.offersEs256) {
-            throw CreatePublicKeyCredentialDomException(NotSupportedError(), "Only ES256 is supported")
-        }
+        val algorithm = SigningAlgorithm.choose(creation.offeredAlgorithms, KeystoreKeys.availableAlgorithms(this))
+            ?: throw CreatePublicKeyCredentialDomException(NotSupportedError(), "No supported algorithm")
         val storedIds = dao.findByRpId(creation.rpId).map { it.credentialId }
         if (CredentialSelection.isExcluded(storedIds, creation.excludeCredentialIds)) {
             throw CreatePublicKeyCredentialDomException(InvalidStateError(), "Already registered")
@@ -91,7 +91,7 @@ class CreatePasskeyActivity : ProviderActivity() {
 
         val credentialId = ByteArray(CREDENTIAL_ID_LENGTH).also { SecureRandom().nextBytes(it) }
         val key = try {
-            withContext(Dispatchers.IO) { KeystoreKeys.generate(KeystoreKeys.aliasFor(credentialId)) }
+            withContext(Dispatchers.IO) { KeystoreKeys.generate(KeystoreKeys.aliasFor(credentialId), algorithm) }
         } catch (e: KeyGenerationException) {
             AppLog.w("Key generation failed", e)
             throw CreateCredentialUnknownException(getString(R.string.error_key_generation))
@@ -143,7 +143,7 @@ class CreatePasskeyActivity : ProviderActivity() {
             negativeButton = getString(android.R.string.cancel),
         )
         val signature = try {
-            signer.sign(KeystoreKeys.initSignature(key.alias), data, text)
+            signer.sign(KeystoreKeys.initSignature(key.alias, key.algorithm), data, text)
         } catch (e: BiometricCancelledException) {
             throw CreateCredentialCancellationException()
         } catch (e: CancellationException) {
@@ -152,7 +152,7 @@ class CreatePasskeyActivity : ProviderActivity() {
             AppLog.w("Self test failed", e)
             throw CreateCredentialUnknownException(getString(R.string.error_biometric))
         }
-        val valid = Signature.getInstance(KeystoreKeys.SIGNATURE_ALGORITHM).run {
+        val valid = Signature.getInstance(KeystoreKeys.signatureNameOf(key.algorithm)).run {
             initVerify(key.publicKey)
             update(data)
             verify(signature)
@@ -161,11 +161,12 @@ class CreatePasskeyActivity : ProviderActivity() {
     }
 
     private fun registrationResponse(rpId: String, credentialId: ByteArray, key: GeneratedKey): String {
-        val authenticatorData = AuthenticatorData.forRegistration(rpId, credentialId, CoseKey.encodeEs256(key.publicKey))
+        val authenticatorData = AuthenticatorData.forRegistration(rpId, credentialId, CoseKey.encode(key.algorithm, key.publicKey))
         return ResponseJson.registration(
             credentialId = credentialId,
             attestationObject = AttestationObject.encodeNone(authenticatorData),
             authenticatorData = authenticatorData,
+            algorithm = key.algorithm,
             publicKeySpki = key.publicKey.encoded,
         )
     }
@@ -188,6 +189,7 @@ class CreatePasskeyActivity : ProviderActivity() {
             lastUsedAt = now,
             securityLevel = key.securityLevel,
             invalidated = false,
+            algorithm = key.algorithm.coseId,
         )
         return try {
             dao.insertReplacingUser(credential)

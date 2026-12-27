@@ -26,10 +26,12 @@ import jp.nya3.fudokey.R
 import jp.nya3.fudokey.data.CredentialDb
 import jp.nya3.fudokey.data.CredentialEntity
 import jp.nya3.fudokey.security.CallerVerifier
+import jp.nya3.fudokey.security.KeystoreKeys
 import jp.nya3.fudokey.webauthn.Base64Url
 import jp.nya3.fudokey.webauthn.CredentialSelection
 import jp.nya3.fudokey.webauthn.InvalidRequestException
 import jp.nya3.fudokey.webauthn.RequestParser
+import jp.nya3.fudokey.webauthn.SigningAlgorithm
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -116,7 +118,7 @@ class PasskeyProviderService : CredentialProviderService() {
             return empty
         }
         // CreatePasskeyActivity reports these errors if they still hold once the entry is selected.
-        if (!creation.offersEs256) return empty
+        SigningAlgorithm.choose(creation.offeredAlgorithms, KeystoreKeys.availableAlgorithms(this)) ?: return empty
         val storedIds = dao.findByRpId(creation.rpId).map { it.credentialId }
         if (CredentialSelection.isExcluded(storedIds, creation.excludeCredentialIds)) return empty
 

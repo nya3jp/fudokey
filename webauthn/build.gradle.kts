@@ -22,4 +22,6 @@ dependencies {
     testImplementation(libs.junit4)
     // Verifies the responses as a relying party does (design §8.1).
     testImplementation(libs.webauthn4j.core)
+    // ML-DSA, which the JDK has only since version 24.
+    testImplementation(libs.bouncycastle)
 }

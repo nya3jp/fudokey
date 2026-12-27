@@ -103,7 +103,7 @@ class GetPasskeyActivity : ProviderActivity() {
 
     private suspend fun sign(credential: CredentialEntity, data: ByteArray): ByteArray {
         val signature = try {
-            withContext(Dispatchers.IO) { KeystoreKeys.initSignature(credential.keystoreAlias) }
+            withContext(Dispatchers.IO) { KeystoreKeys.initSignature(credential.keystoreAlias, credential.signingAlgorithm) }
         } catch (e: KeyUnusableException) {
             AppLog.w("The key is unusable", e)
             dao.markInvalidated(credential.credentialId)

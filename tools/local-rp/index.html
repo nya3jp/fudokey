@@ -16,6 +16,10 @@
 <p>A relying party on localhost that verifies the responses as a server would: client data, authenticator data, attestation and signatures. See docs/MANUAL_TEST.md.</p>
 <input id="username" placeholder="user name" value="alice">
 <button id="register">Register (ES256, RS256)</button>
+<button id="register-all">Register with all (ES256, ES384, ML-DSA-65, ML-DSA-87)</button>
+<button id="register-ml-dsa-87">Register with ML-DSA-87 only</button>
+<button id="register-ml-dsa-65">Register with ML-DSA-65 only</button>
+<button id="register-es384">Register with ES384 and ES256</button>
 <button id="register-exclude">Register with excludeCredentials = stored</button>
 <button id="register-rs256">Register with RS256 only</button>
 <button id="login">Sign in (discoverable)</button>
@@ -28,6 +32,25 @@
 "use strict";
 const STORE = "fudo-local-rp-credentials";
 const enc = new TextEncoder();
+
+// The algorithms that can be verified, by COSE identifier.
+const ALGORITHMS = {
+  "-7": { name: "ES256", curve: "P-256", cose: 1, size: 32, hash: "SHA-256" },
+  "-35": { name: "ES384", curve: "P-384", cose: 2, size: 48, hash: "SHA-384" },
+  "-49": { name: "ML-DSA-65", keySize: 1952, signatureSize: 3309 },
+  "-50": { name: "ML-DSA-87", keySize: 2592, signatureSize: 4627 },
+};
+
+// The pubKeyCredParams of each way to register.
+const OFFERS = {
+  "plain": [-7, -257],
+  "exclude": [-7, -257],
+  "rs256": [-257],
+  "all": [-7, -35, -49, -50],
+  "ml-dsa-87": [-50],
+  "ml-dsa-65": [-49],
+  "es384": [-7, -35],
+};
 
 function b64url(buf) {
   return btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -111,9 +134,9 @@ function checkClientData(clientDataJSON, type, challenge) {
   return clientData;
 }
 
-// WebCrypto takes ECDSA signatures as r || s, each 32 bytes; WebAuthn gives ASN.1 DER.
-function derToRaw(der) {
-  check(der[0] === 0x30, "DER sequence");
+// WebCrypto takes ECDSA signatures as r || s, each of the size of the curve; WebAuthn gives ASN.1 DER.
+function derToRaw(der, size) {
+  check(der[0] === 0x30 && der[1] < 0x80, "DER sequence");
   let pos = 2;
   const parts = [];
   for (let i = 0; i < 2; i++) {
@@ -121,11 +144,53 @@ function derToRaw(der) {
     const length = der[pos + 1];
     let n = der.slice(pos + 2, pos + 2 + length);
     pos += 2 + length;
-    while (n.length > 32 && n[0] === 0) n = n.slice(1);
-    check(n.length <= 32, "integer size");
-    parts.push(concat(new Uint8Array(32 - n.length), n));
+    while (n.length > size && n[0] === 0) n = n.slice(1);
+    check(n.length <= size, "integer size");
+    parts.push(concat(new Uint8Array(size - n.length), n));
   }
   return concat(...parts);
+}
+
+// Checks the COSE key against the SPKI, and returns its algorithm identifier.
+function checkPublicKey(key, spki, offered) {
+  const alg = key.get(3);
+  check(offered.includes(alg) && ALGORITHMS[alg], "an offered algorithm: " + alg);
+  const algorithm = ALGORITHMS[alg];
+  if (algorithm.curve) {
+    check(key.size === 5 && key.get(1) === 2 && key.get(-1) === algorithm.cose, "COSE EC2 " + algorithm.name);
+    check(key.get(-2).length === algorithm.size && key.get(-3).length === algorithm.size, "COSE coordinate size");
+    // The uncompressed point at the end of the SPKI must be the COSE key.
+    const point = concat(new Uint8Array([4]), key.get(-2), key.get(-3));
+    check(equal(spki.slice(-point.length), point), "SPKI matches the COSE key");
+  } else {
+    check(key.size === 3 && key.get(1) === 7, "COSE AKP " + algorithm.name);
+    check(key.get(-1).length === algorithm.keySize, "COSE public key size");
+    check(equal(spki.slice(-algorithm.keySize), key.get(-1)), "SPKI matches the COSE key");
+  }
+  return alg;
+}
+
+// Returns whether the signature was verified: false only if the browser has no ML-DSA in WebCrypto.
+// Throws if the signature is invalid.
+async function verifySignature(alg, spki, signature, signed) {
+  const algorithm = ALGORITHMS[alg];
+  let valid;
+  if (algorithm.curve) {
+    const key = await crypto.subtle.importKey("spki", spki, { name: "ECDSA", namedCurve: algorithm.curve }, false, ["verify"]);
+    valid = await crypto.subtle.verify({ name: "ECDSA", hash: algorithm.hash }, key, derToRaw(signature, algorithm.size), signed);
+  } else {
+    check(signature.length === algorithm.signatureSize, "signature size " + signature.length);
+    let key;
+    try {
+      key = await crypto.subtle.importKey("spki", spki, algorithm.name, false, ["verify"]);
+    } catch (e) {
+      if (e.name === "NotSupportedError") return false;
+      throw e;
+    }
+    valid = await crypto.subtle.verify(algorithm.name, key, signature, signed);
+  }
+  check(valid, "signature");
+  return true;
 }
 
 async function register(mode) {
@@ -135,8 +200,7 @@ async function register(mode) {
     challenge,
     rp: { name: "FudoKey local RP" },
     user: { id: userId.slice(0, 16), name: username.value, displayName: username.value + " (display)" },
-    pubKeyCredParams: mode === "rs256" ? [{ type: "public-key", alg: -257 }]
-      : [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }],
+    pubKeyCredParams: OFFERS[mode].map(alg => ({ type: "public-key", alg })),
     authenticatorSelection: { residentKey: "required", userVerification: "required" },
     attestation: "none",
     excludeCredentials: mode === "exclude" ? stored().map(c => ({ type: "public-key", id: fromB64url(c.id) })) : [],
@@ -156,22 +220,22 @@ async function register(mode) {
   check(parsed.signCount === 0, "signCount 0");
   check(equal(parsed.credentialId, credential.rawId), "credentialId matches rawId");
   check(parsed.credentialId.length === 32, "credentialId length 32");
-  const key = parsed.coseKey;
-  check(key.get(1) === 2 && key.get(3) === -7 && key.get(-1) === 1, "COSE EC2 ES256 P-256");
-  check(key.get(-2).length === 32 && key.get(-3).length === 32, "COSE coordinates are 32 bytes");
-  check(response.getPublicKeyAlgorithm() === -7, "getPublicKeyAlgorithm() is -7");
-  const spki = new Uint8Array(response.getPublicKey());
-  // The uncompressed point at the end of the SPKI must be the COSE key.
-  check(equal(spki.slice(-65), concat(new Uint8Array([4]), key.get(-2), key.get(-3))), "SPKI matches the COSE key");
+  // Browsers may return null for the keys of algorithms they do not know, as WebAuthn allows.
+  const returnedKey = response.getPublicKey();
+  check(returnedKey, "getPublicKey() is not null");
+  const spki = new Uint8Array(returnedKey);
+  const alg = checkPublicKey(parsed.coseKey, spki, OFFERS[mode]);
+  check(response.getPublicKeyAlgorithm() === alg, "getPublicKeyAlgorithm() matches the COSE key");
   const extensions = credential.getClientExtensionResults();
   check(extensions.credProps && extensions.credProps.rk === true, "credProps.rk is true");
   check(credential.authenticatorAttachment === "platform", "authenticatorAttachment platform");
 
   const credentials = stored().filter(c => c.userHandle !== b64url(userId.slice(0, 16)));
-  credentials.push({ id: credential.id, publicKey: b64url(spki), userHandle: b64url(userId.slice(0, 16)), signCount: 0, name: username.value });
+  credentials.push({ id: credential.id, publicKey: b64url(spki), alg, userHandle: b64url(userId.slice(0, 16)), signCount: 0, name: username.value });
   store(credentials);
   return {
     id: credential.id,
+    algorithm: ALGORITHMS[alg].name,
     aaguid: b64url(parsed.aaguid),
     transports: response.getTransports(),
     clientData,
@@ -196,13 +260,13 @@ async function login(mode) {
   check(record, "a stored credential");
   check(parsed.signCount > record.signCount, "signCount increases: " + record.signCount + " -> " + parsed.signCount);
   check(b64url(response.userHandle) === record.userHandle, "userHandle");
-  const key = await crypto.subtle.importKey("spki", fromB64url(record.publicKey), { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
   const signed = concat(authData, await sha256(response.clientDataJSON));
-  const valid = await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, key, derToRaw(new Uint8Array(response.signature)), signed);
-  check(valid, "signature");
+  // Credentials stored before the page knew other algorithms have no alg.
+  const alg = record.alg || -7;
+  const signatureVerified = await verifySignature(alg, fromB64url(record.publicKey), new Uint8Array(response.signature), signed);
   record.signCount = parsed.signCount;
   store(credentials);
-  return { id: credential.id, name: record.name, signCount: parsed.signCount, clientData };
+  return { id: credential.id, name: record.name, algorithm: ALGORITHMS[alg].name, signatureVerified, signCount: parsed.signCount, clientData };
 }
 
 async function run(action, fn) {
@@ -214,7 +278,9 @@ async function run(action, fn) {
     entry = { action, ok: false, error: e.name + ": " + e.message };
   }
   entry.time = new Date().toISOString();
-  status.textContent = "RESULT: " + action + " " + (entry.ok ? "ok" : entry.error);
+  const unverified = entry.ok && entry.result.signatureVerified === false;
+  status.textContent = "RESULT: " + action + " " +
+    (!entry.ok ? entry.error : unverified ? "ok, but the SIGNATURE IS NOT VERIFIED: no ML-DSA in WebCrypto" : "ok");
   log.textContent = JSON.stringify(entry, null, 2) + "\n" + log.textContent;
   fetch("/log", { method: "POST", body: JSON.stringify(entry) }).catch(() => {});
 }
@@ -225,6 +291,9 @@ const username = document.getElementById("username");
 document.getElementById("register").onclick = () => run("register", () => register("plain"));
 document.getElementById("register-exclude").onclick = () => run("register-exclude", () => register("exclude"));
 document.getElementById("register-rs256").onclick = () => run("register-rs256", () => register("rs256"));
+for (const mode of ["all", "ml-dsa-87", "ml-dsa-65", "es384"]) {
+  document.getElementById("register-" + mode).onclick = () => run("register-" + mode, () => register(mode));
+}
 document.getElementById("login").onclick = () => run("login", () => login("discoverable"));
 document.getElementById("login-allow").onclick = () => run("login-allow", () => login("allow"));
 document.getElementById("login-unknown").onclick = () => run("login-unknown", () => login("unknown"));

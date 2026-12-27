@@ -38,6 +38,7 @@ class CredentialDaoTest {
             lastUsedAt = lastUsedAt,
             securityLevel = 1,
             invalidated = false,
+            algorithm = -7,
         )
 
     @Test
@@ -100,7 +101,7 @@ class CredentialDaoTest {
     fun keepsBinaryColumns() = runBlocking {
         val id = ByteArray(32) { (it * 7).toByte() }
         dao.insertReplacingUser(
-            CredentialEntity(id, "pk_x", "example.com", byteArrayOf(0, -1, 2), "n", "d", 0, 1, 2, 2, false),
+            CredentialEntity(id, "pk_x", "example.com", byteArrayOf(0, -1, 2), "n", "d", 0, 1, 2, 2, false, -49),
         )
         val stored = dao.findById(id.copyOf())!!
         assertArrayEquals(id, stored.credentialId)

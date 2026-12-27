@@ -34,17 +34,23 @@ class RequestParserTest {
         assertArrayEquals(byteArrayOf(1, 2, 3), request.userHandle)
         assertEquals("alice", request.userName)
         assertEquals("Alice", request.userDisplayName)
-        assertTrue(request.offersEs256)
+        assertEquals(setOf(SigningAlgorithm.ES256), request.offeredAlgorithms)
         // The descriptor of an unknown type is ignored, even with an invalid ID.
         assertEquals(1, request.excludeCredentialIds.size)
         assertArrayEquals(byteArrayOf(4, 5, 6), request.excludeCredentialIds[0])
     }
 
     @Test
-    fun creationWithoutEs256DoesNotOfferIt() {
-        assertFalse(RequestParser.parseCreation(creationJson(params = """[{"type": "public-key", "alg": -257}]""")).offersEs256)
-        assertFalse(RequestParser.parseCreation(creationJson(params = """[{"type": "other", "alg": -7}]""")).offersEs256)
-        assertFalse(RequestParser.parseCreation(creationJson(params = "[]")).offersEs256)
+    fun parsesOfferedAlgorithms() {
+        fun offered(params: String) = RequestParser.parseCreation(creationJson(params = params)).offeredAlgorithms
+
+        assertEquals(
+            SigningAlgorithm.entries.toSet(),
+            offered("""[-7, -35, -48, -49, -50, -257]""".replace(Regex("-\\d+")) { """{"type": "public-key", "alg": ${it.value}}""" }),
+        )
+        assertTrue(offered("""[{"type": "public-key", "alg": -257}]""").isEmpty())
+        assertTrue(offered("""[{"type": "other", "alg": -7}]""").isEmpty())
+        assertTrue(offered("[]").isEmpty())
     }
 
     @Test

@@ -31,6 +31,9 @@ android {
         }
     }
 
+    // MigrationTestHelper reads the schemas from the assets of the tests.
+    sourceSets.getByName("androidTest").assets.directories.add("$projectDir/schemas")
+
     buildFeatures {
         compose = true
         buildConfig = true
@@ -77,4 +80,5 @@ dependencies {
     androidTestImplementation(libs.junit4)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.room.testing)
 }

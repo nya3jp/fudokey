@@ -16,8 +16,8 @@ import java.security.KeyPair
 import java.security.KeyPairGenerator
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.security.Security
 import java.security.Signature
-import java.security.interfaces.ECPublicKey
 import java.security.spec.ECGenParameterSpec
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -25,25 +25,32 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import org.bouncycastle.jce.provider.BouncyCastleProvider
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.junit.runners.Parameterized
 
 /**
  * Verifies the responses with webauthn4j as a relying party does (design §8.1). The test plays the
  * part of Chrome, which hashes its own clientDataJSON and puts it in place of the placeholder, and
  * of the Keystore, with a software key that only this test creates.
  */
-class CompatibilityTest {
+@RunWith(Parameterized::class)
+class CompatibilityTest(private val algorithm: SigningAlgorithm) {
     private val rpId = "example.com"
     private val origin = "https://example.com"
     private val manager = WebAuthnManager.createNonStrictWebAuthnManager()
-    private val keyPair: KeyPair = KeyPairGenerator.getInstance("EC")
-        .apply { initialize(ECGenParameterSpec("secp256r1")) }
-        .generateKeyPair()
+    private val keyPair: KeyPair = when (algorithm) {
+        SigningAlgorithm.ML_DSA_87 -> KeyPairGenerator.getInstance("ML-DSA-87")
+        SigningAlgorithm.ML_DSA_65 -> KeyPairGenerator.getInstance("ML-DSA-65")
+        SigningAlgorithm.ES384 -> KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp384r1")) }
+        SigningAlgorithm.ES256 -> KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }
+    }.generateKeyPair()
     private val credentialId = ByteArray(32).also { SecureRandom().nextBytes(it) }
     private val userHandle = byteArrayOf(1, 2, 3, 4)
 
@@ -106,7 +113,7 @@ class CompatibilityTest {
         val response = json["response"]!!.jsonObject
         assertEquals(ResponseJson.CLIENT_DATA_JSON_PLACEHOLDER, response["clientDataJSON"]!!.jsonPrimitive.content)
         assertEquals("{}", String(Base64Url.decode(ResponseJson.CLIENT_DATA_JSON_PLACEHOLDER)))
-        assertEquals(JsonPrimitive(-7), response["publicKeyAlgorithm"])
+        assertEquals(JsonPrimitive(algorithm.coseId), response["publicKeyAlgorithm"])
         assertTrue(json["clientExtensionResults"]!!.jsonObject["credProps"]!!.jsonObject["rk"]!!.jsonPrimitive.boolean)
         assertArrayEquals(keyPair.public.encoded, Base64Url.decode(response["publicKey"]!!.jsonPrimitive.content))
         val assertion = Json.parseToJsonElement(
@@ -122,7 +129,7 @@ class CompatibilityTest {
             json,
             RegistrationParameters(
                 serverProperty(challenge),
-                listOf(PublicKeyCredentialParameters(PublicKeyCredentialType.PUBLIC_KEY, COSEAlgorithmIdentifier.ES256)),
+                listOf(PublicKeyCredentialParameters(PublicKeyCredentialType.PUBLIC_KEY, COSEAlgorithmIdentifier.create(algorithm.coseId))),
                 true,
                 true,
             ),
@@ -131,10 +138,10 @@ class CompatibilityTest {
 
     private fun registrationJson(): String {
         val authenticatorData = AuthenticatorData.forRegistration(
-            rpId, credentialId, CoseKey.encodeEs256(keyPair.public as ECPublicKey),
+            rpId, credentialId, CoseKey.encode(algorithm, keyPair.public),
         )
         return ResponseJson.registration(
-            credentialId, AttestationObject.encodeNone(authenticatorData), authenticatorData, keyPair.public.encoded,
+            credentialId, AttestationObject.encodeNone(authenticatorData), authenticatorData, algorithm, keyPair.public.encoded,
         )
     }
 
@@ -142,7 +149,13 @@ class CompatibilityTest {
         val clientData = clientDataJson("webauthn.get", challenge)
         val clientDataHash = MessageDigest.getInstance("SHA-256").digest(clientData)
         val authenticatorData = AuthenticatorData.forAssertion(rpId, signCount)
-        val signature = Signature.getInstance("SHA256withECDSA").run {
+        val signatureName = when (algorithm) {
+            SigningAlgorithm.ML_DSA_87 -> "ML-DSA-87"
+            SigningAlgorithm.ML_DSA_65 -> "ML-DSA-65"
+            SigningAlgorithm.ES384 -> "SHA384withECDSA"
+            SigningAlgorithm.ES256 -> "SHA256withECDSA"
+        }
+        val signature = Signature.getInstance(signatureName).run {
             initSign(keyPair.private)
             update(authenticatorData + clientDataHash)
             sign()
@@ -159,4 +172,15 @@ class CompatibilityTest {
         ServerProperty.builder().origin(Origin(origin)).rpId(rpId).challenge(DefaultChallenge(challenge)).build()
 
     private fun String.quoted() = "\"$this\""
+
+    companion object {
+        @JvmStatic
+        @Parameterized.Parameters(name = "{0}")
+        fun algorithms() = SigningAlgorithm.entries
+
+        init {
+            // webauthn4j verifies ML-DSA with the installed providers. The JDK has it only since version 24.
+            Security.addProvider(BouncyCastleProvider())
+        }
+    }
 }

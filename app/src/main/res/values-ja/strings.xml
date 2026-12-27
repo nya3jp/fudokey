@@ -17,6 +17,10 @@
     <string name="created_at">作成日時: %1$s</string>
     <string name="last_used_at">最終使用日時: %1$s</string>
     <string name="sign_count">署名回数: %1$d</string>
+    <string name="algorithm_ml_dsa_87">アルゴリズム: ML-DSA-87（耐量子）</string>
+    <string name="algorithm_ml_dsa_65">アルゴリズム: ML-DSA-65（耐量子）</string>
+    <string name="algorithm_es384">アルゴリズム: ES384（P-384）</string>
+    <string name="algorithm_es256">アルゴリズム: ES256（P-256）</string>
     <string name="security_level_strongbox">鍵は StrongBox に保存</string>
     <string name="security_level_tee">鍵は TEE に保存</string>
     <string name="security_level_other">鍵は不明なハードウェアに保存</string>

@@ -180,3 +180,27 @@ Records the decisions made during the implementation, following DESIGN.md §10.3
 - Decision: Renamed the theme (`Theme.Fudo` → `Theme.FudoKey`), `FudoTheme` (→ `FudoKeyTheme`), the log tag (→ `FudoKey`), and the project name in DESIGN.md. The applicationId and the namespace stay as they are (S-11).
 - Reversibility: High. None of them affects registered credentials or keys.
 - Category: Informational
+
+## D-024 Add ML-DSA-87, ML-DSA-65 and ES384, and allow their keys in the TEE (2026-12-28)
+
+- Context: FudoKey created only ES256 keys, even for sites that accept stronger algorithms. StrongBox supports no curve but P-256, and no ML-DSA.
+- Options: (a) Keep ES256 only, always in StrongBox. (b) Add only ML-DSA. (c) Add ML-DSA and ES384.
+- Decision: (c), by the owner, who also allowed the keys of the new algorithms in the TEE. This revises S-5, F-C1 and §6. The order is ML-DSA-87, ML-DSA-65, ES384, ES256. The order of `pubKeyCredParams` is not followed, because most sites list ES256 first for compatibility. ES256 stays, as most sites accept nothing else, and stays in StrongBox.
+- Consequence: The keys of the new algorithms lose the protection of a separate chip, though they still never leave the secure hardware. Existing credentials keep their ES256 keys; a site gets a stronger key only when the passkey is registered again.
+- Not verified: Creating and using these keys on a device, and Chrome accepting the ML-DSA credentials of a provider (MANUAL_TEST.md §1.1). ML-DSA-87 stays first only if it passes there.
+- Reversibility: Medium. The order is one enum, but credentials created with an algorithm need its support for as long as they exist.
+- Category: **Needs review** (`security/`, S-5, §6)
+
+## D-025 Record the algorithm in the DB with an automatic migration (2026-12-28)
+
+- Context: Signing needs the algorithm of the key, and the management screen shows it.
+- Decision: Version 2 of the DB adds the `algorithm` column, the COSE identifier, with the default -7. Room generates the migration, a single `ALTER TABLE ... ADD COLUMN`, so no row or Keystore key is touched. `MigrationTest` checks it, which adds `room-testing` to the instrumented tests. **Not run yet**: it needs an emulator or a device.
+- Reversibility: Low. An older version of the app cannot open the new DB.
+- Category: Informational
+
+## D-026 Test ML-DSA with webauthn4j 0.32.1 and Bouncy Castle (2026-12-28)
+
+- Context: The compatibility test must verify ML-DSA. webauthn4j 0.31.11 does not support it, and the JDK has it only since version 24.
+- Decision: Update webauthn4j to 0.32.1, and add Bouncy Castle to the tests of `:webauthn`. Neither is part of the app. The local RP verifies ML-DSA with WebCrypto, and says so in the result if the browser cannot.
+- Reversibility: High.
+- Category: Informational

@@ -10,7 +10,7 @@
 
 Implement a FIDO2/WebAuthn passkey provider that is self-contained on a single Android device. When signing in to important sites with Chrome for Android, passkey authentication is done with nothing but the device's biometrics.
 
-- Private keys are generated and held in the Android Keystore (StrongBox preferred) and **never leave the device** (no sync, backup, or export)
+- Private keys are generated and held in the Android Keystore (StrongBox for ES256 where available, otherwise the TEE) and **never leave the device** (no sync, backup, or export)
 - Implemented with the Credential Provider API of Credential Manager (Android 14+)
 - The only intended user is the developer. Not distributed through Play (sideloaded)
 
@@ -38,7 +38,7 @@ Implement a FIDO2/WebAuthn passkey provider that is self-contained on a single A
 
 ### 2.1 Creating a passkey (equivalent to navigator.credentials.create)
 
-- F-C1: Creation is possible only when `pubKeyCredParams` contains ES256 (alg = -7). Otherwise, return NotSupportedError.
+- F-C1: Create a key for the first of ML-DSA-87 (alg = -50), ML-DSA-65 (-49), ES384 (-35) and ES256 (-7) that `pubKeyCredParams` contains and the device supports, regardless of the order of `pubKeyCredParams`. If there is none, return NotSupportedError. ML-DSA needs Android 17 and KeyMint 5 (`FEATURE_HARDWARE_KEYSTORE` >= 500).
 - F-C2: If `excludeCredentials` contains a credentialId stored for the same rpId, return InvalidStateError (and return no entry in the Begin phase).
 - F-C3: Always store the credential as a discoverable credential (resident key), regardless of `residentKey` / `requireResidentKey`.
 - F-C4: If a credential already exists for the same (rpId, userHandle), replace it by deleting the old credential (the Keystore key and the DB row) after the new one is created successfully.
@@ -55,7 +55,7 @@ Implement a FIDO2/WebAuthn passkey provider that is self-contained on a single A
 
 ### 2.3 Management screen
 
-- A list of credentials (rpId, userName, creation time, last used time, signCount, security level [StrongBox / TEE], invalidation state)
+- A list of credentials (rpId, userName, creation time, last used time, signCount, algorithm, security level [StrongBox / TEE], invalidation state)
 - Deleting a credential (deletes both the Keystore entry and the DB row, with a confirmation dialog; also requires biometric authentication before the deletion)
 - A link to the screen that enables the provider (`CredentialManager.createSettingsPendingIntent()`)
 - Specify this screen as the `settingsActivity` in `provider.xml`
@@ -69,15 +69,24 @@ Implement a FIDO2/WebAuthn passkey provider that is self-contained on a single A
 - S-5 **Key generation parameters** (must not be changed):
   ```kotlin
   KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_SIGN)
-      .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
-      .setDigests(KeyProperties.DIGEST_SHA256)
+      // The parameters of the algorithm: see the table below
       .setUserAuthenticationRequired(true)
       .setUserAuthenticationParameters(0, KeyProperties.AUTH_BIOMETRIC_STRONG)
       .setInvalidatedByBiometricEnrollment(true)
       .setUnlockedDeviceRequired(true)
-      .setIsStrongBoxBacked(true)   // Retry with false only on StrongBoxUnavailableException
+      .setIsStrongBoxBacked(...)   // See the table below
       .build()
   ```
+
+  | Algorithm | KeyPairGenerator | Curve | Digest | StrongBox |
+  |---|---|---|---|---|
+  | ML-DSA-87 | `ML-DSA-87` | - | - (not set) | false |
+  | ML-DSA-65 | `ML-DSA-65` | - | - (not set) | false |
+  | ES384 | `EC` | `secp384r1` | SHA-384 | false |
+  | ES256 | `EC` | `secp256r1` | SHA-256 | true. Retry with false only on StrongBoxUnavailableException |
+
+  StrongBox supports no curve but P-256, and no ML-DSA, so the keys of the other algorithms are in the TEE (D-024).
+
   After generation, read `KeyInfo.securityLevel` and record it in the DB. If it is `SECURITY_LEVEL_SOFTWARE` or `UNKNOWN`, delete the key and fail the creation.
 - S-6 **Binding biometrics to the key**: Always sign through `BiometricPrompt.CryptoObject(Signature)`. Use only `setAllowedAuthenticators(BIOMETRIC_STRONG)` (`DEVICE_CREDENTIAL` is not allowed). Do not create any path that signs outside the authentication callback.
 - S-7 **No backup**: `android:allowBackup="false"`. Exclude all domains in `dataExtractionRules` / `fullBackupContent`.
@@ -101,7 +110,8 @@ app/
 ├─ webauthn/
 │   ├─ RequestParser               // requestJson → data classes (only the needed fields)
 │   ├─ AuthenticatorData           // rpIdHash / flags / signCount / attestedCredentialData
-│   ├─ CoseKey                     // EC2 P-256 COSE_Key
+│   ├─ CoseKey                     // COSE_Key (EC2 and AKP)
+│   ├─ SigningAlgorithm            // The supported algorithms and their order
 │   ├─ AttestationObject           // fmt=none
 │   ├─ Cbor                        // A minimal encoder
 │   └─ ResponseJson                // Builds the JSON of Registration / Assertion
@@ -127,6 +137,7 @@ app/
 | createdAt / lastUsedAt | Long | epoch millis |
 | securityLevel | Int | The value from KeyInfo |
 | invalidated | Boolean | |
+| algorithm | Long | The COSE algorithm identifier. -7 for the credentials of version 1 of the DB |
 
 The DB contains no secrets, so encrypting it is not required. It is still excluded from backups (S-7).
 
@@ -164,12 +175,27 @@ signCount(4) : big-endian uint32
   credIdLen(2, BE) | credentialId | credentialPublicKey(COSE)
 ```
 
-### 6.2 COSE_Key (EC2 / P-256)
+### 6.2 COSE_Key
 
-A canonical CBOR map (key order: 1, 3, -1, -2, -3):
-`{1: 2, 3: -7, -1: 1, -2: x(32 bytes), -3: y(32 bytes)}`
+For ES256 and ES384 (EC2), a canonical CBOR map (key order: 1, 3, -1, -2, -3):
+`{1: 2, 3: alg, -1: crv, -2: x, -3: y}`
 
-Convert x and y, the affineX / affineY of `ECPublicKey.w`, to **unsigned, fixed-length 32 bytes** (pad with leading zeros, and strip an extra leading 0x00).
+| Algorithm | alg | crv | Size of x and y |
+|---|---|---|---|
+| ES384 | -35 | 2 (P-384) | 48 bytes |
+| ES256 | -7 | 1 (P-256) | 32 bytes |
+
+Convert x and y, the affineX / affineY of `ECPublicKey.w`, to **unsigned, fixed-length** bytes of the size above (pad with leading zeros, and strip an extra leading 0x00).
+
+For ML-DSA (AKP, RFC 9964), a canonical CBOR map (key order: 1, 3, -1):
+`{1: 7, 3: alg, -1: pub}`
+
+| Algorithm | alg | Size of pub | Size of a signature |
+|---|---|---|---|
+| ML-DSA-87 | -50 | 2592 bytes | 4627 bytes |
+| ML-DSA-65 | -49 | 1952 bytes | 3309 bytes |
+
+`pub` is the raw public key: the content of the bit string of the SPKI (RFC 9881). Check that the rest of the SPKI is exactly that of the algorithm.
 
 ### 6.3 attestationObject
 
@@ -178,7 +204,7 @@ A canonical CBOR map (key order: "fmt", "attStmt", "authData"):
 
 ### 6.4 Signature
 
-Use the ASN.1 DER output by `SHA256withECDSA` (AndroidKeyStore) as is (no conversion is needed, as it matches the format of WebAuthn ES256).
+Use the output of AndroidKeyStore as is, as it matches the format of WebAuthn: ASN.1 DER for `SHA256withECDSA` (ES256) and `SHA384withECDSA` (ES384), and the raw signature for `ML-DSA-65` and `ML-DSA-87`.
 
 ### 6.5 Response JSON (all binary values are base64url without padding)
 
@@ -192,7 +218,7 @@ Registration:
     "attestationObject": "...",
     "authenticatorData": "...",
     "publicKey": "<SPKI DER>",
-    "publicKeyAlgorithm": -7,
+    "publicKeyAlgorithm": <alg>,
     "transports": ["internal"]
   },
   "clientExtensionResults": { "credProps": { "rk": true } }
@@ -221,7 +247,7 @@ Authentication:
 | Situation | What to return |
 |---|---|
 | The origin cannot be obtained | Begin: an empty response / after the selection: `CreateCredentialUnknownException` / `GetCredentialUnknownException` |
-| A request without ES256 | `CreatePublicKeyCredentialDomException(NotSupportedError)` |
+| A request without any supported algorithm | `CreatePublicKeyCredentialDomException(NotSupportedError)` |
 | A match in excludeCredentials | `CreatePublicKeyCredentialDomException(InvalidStateError)` |
 | The user cancels biometric authentication | `CreateCredentialCancellationException` / `GetCredentialCancellationException` |
 | The key has been invalidated | `GetCredentialUnknownException` (set invalidated to true in the DB) |

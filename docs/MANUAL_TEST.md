@@ -61,7 +61,7 @@ apksigner verify -v --print-certs fudokey-release.apk
 | 2 | Creating again for the same user replaces the credential | On the local RP, "Register" again with the same user name | The management screen still has one credential for that RP and user, with a newer Created. The old credential cannot sign in | Not checked (cannot create) | Verified. It is replaced and stays one credential on the management screen. Signing in with the old credential was not tried (it no longer exists) |
 | 3a | excludeCredentials | After 1, "Register with excludeCredentials = stored" | No FudoKey entry is shown (excluded in the Begin phase). The RP gets InvalidStateError or NotAllowedError | Not checked | Verified. NotAllowedError |
 | 3b | allowCredentials | "Sign in with allowCredentials = stored" and "… = unknown ID" | The former shows the FudoKey entry and can sign in. The latter shows no FudoKey entry | Checked that no FudoKey entry is shown when there is no credential | Verified. The former can sign in, and the latter gets NotAllowedError |
-| 3c | A request without ES256 | "Register with RS256 only" | No FudoKey entry is shown | Verified (only the option to use another device is shown) | Verified. NotAllowedError |
+| 3c | A request without a supported algorithm | "Register with RS256 only" | No FudoKey entry is shown | Verified (only the option to use another device is shown) | Verified. NotAllowedError |
 | 4 | Cancelling and failing biometric authentication | Tap "Cancel" on the prompts for creation and sign-in. Touch with a finger that is not enrolled | Cancelling gives the RP NotAllowedError. With a non-matching finger, the prompt stays open and can be retried. Failing until lockout gives the RP an error. After cancelling a creation, no credential is added on the management screen | Not checked | Verified (lockout not checked). On a device with both face and fingerprint enrolled, a non-matching finger pauses the BiometricPrompt, and even the right finger is ignored until "Try again" is tapped (system behavior) |
 | 5 | Adding a fingerprint invalidates the key | After 1, add one fingerprint in the settings → open the management screen of FudoKey → try to sign in | The management screen shows the credential as "Invalidated". It does not appear in the sign-in entries. It can be deleted | Not checked | Not checked |
 | 6 | Callers other than Chrome | Try 1 in browsers other than Chrome (Firefox, Samsung Internet, Chrome Beta / Dev, etc.). Also try a Credential Manager call from a native app (an app using Digital Asset Links) | No FudoKey entry is shown | Checked with an instrumented test (`CallerVerifierTest`) that a package not in the allowlist, an app with a different signature claiming to be Chrome, and a call without an origin are rejected | Not checked (no browser other than Chrome on the device) |
@@ -69,6 +69,28 @@ apksigner verify -v --print-certs fudokey-release.apk
 | 8 | Works in airplane mode | Turn on airplane mode, and do 1 with the local RP (`adb reverse` goes over USB, so it works in airplane mode) | Creation and sign-in work | Checked that there is no `INTERNET` permission (`dumpsys package`). The behavior is not checked | Verified |
 | 9 | Deletion | On the management screen, "Delete" → confirmation dialog → fingerprint | It disappears from the list. That credential cannot sign in. Cancelling the prompt does not delete it | Not checked (cannot create credentials) | Verified. Cancelling does not delete it, it is deleted after the fingerprint, and it does not appear in the sign-in entries |
 | 10 | Showing StrongBox / TEE | Look at a created credential on the management screen | "Key in StrongBox" on devices with StrongBox (Pixel 3 and later, etc.), "Key in TEE" on devices without it | Not checked | Verified. "Key in StrongBox" |
+
+### 1.1 Algorithms (D-024)
+
+Requires Android 17 and KeyMint 5 for ML-DSA. First check that the feature version is 500 or more:
+
+```bash
+adb shell pm list features | grep hardware_keystore
+```
+
+Use the local RP. After each registration, choose FudoKey, then "Sign in (discoverable)" twice. `algorithm` in the result shows what was created. The sign-in must say `ok` without "SIGNATURE IS NOT VERIFIED"; if it says that, Chrome on the device has no ML-DSA in WebCrypto, and only webauthn.io (item 5) verifies the signature.
+
+| # | Item | Procedure | Expected result | Device |
+|---|---|---|---|---|
+| 1 | ML-DSA-87 | "Register with ML-DSA-87 only" | `ML-DSA-87`, and the management screen shows "Algorithm: ML-DSA-87" and "Key in TEE" | Not checked |
+| 2 | ML-DSA-65 | "Register with ML-DSA-65 only" | `ML-DSA-65`, "Key in TEE" | Not checked |
+| 3 | ES384 | "Register with ES384 and ES256" | `ES384`, "Key in TEE" | Not checked |
+| 4 | The strongest is chosen | "Register with all" | `ML-DSA-87`, though the page lists ES256 first | Not checked |
+| 5 | A real RP | On webauthn.io, select ML-DSA-87 in "Advanced Settings", then register and authenticate. Repeat with ML-DSA-65 | Both succeed | Not checked |
+| 6 | ES256 still uses StrongBox | "Register (ES256, RS256)" | `ES256`, "Key in StrongBox" | Not checked |
+| 7 | Updating keeps the credentials | Install the previous version, create a passkey, then install this version over it with `adb install -r` and sign in | The passkey remains, shown as ES256, and signs in | Not checked |
+
+If ML-DSA-87 fails where ML-DSA-65 works, put ML-DSA-65 first again (D-024).
 
 ## 2. §9 Open Questions
 

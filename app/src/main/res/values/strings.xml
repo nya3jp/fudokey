@@ -18,6 +18,10 @@
     <string name="created_at">Created: %1$s</string>
     <string name="last_used_at">Last used: %1$s</string>
     <string name="sign_count">Sign count: %1$d</string>
+    <string name="algorithm_ml_dsa_87">Algorithm: ML-DSA-87 (post-quantum)</string>
+    <string name="algorithm_ml_dsa_65">Algorithm: ML-DSA-65 (post-quantum)</string>
+    <string name="algorithm_es384">Algorithm: ES384 (P-384)</string>
+    <string name="algorithm_es256">Algorithm: ES256 (P-256)</string>
     <string name="security_level_strongbox">Key in StrongBox</string>
     <string name="security_level_tee">Key in TEE</string>
     <string name="security_level_other">Key in unknown hardware</string>

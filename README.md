@@ -2,9 +2,9 @@
 
 FudoKey is a passkey provider for Android that keeps every passkey bound to the
 hardware of a single device. Private keys are generated in the Android Keystore
-(StrongBox when available, otherwise the TEE), are usable only after a strong
-biometric authentication, and never leave the device: there is no sync, backup,
-or export.
+(StrongBox for ES256 keys when available, otherwise the TEE), are usable only
+after a strong biometric authentication, and never leave the device: there is no
+sync, backup, or export.
 
 It plugs into the Credential Manager of Android 14 and later as a credential
 provider, so Chrome for Android can create and use passkeys with it like with
@@ -36,8 +36,9 @@ for building such a provider.
 
 ## Features
 
-- Creates and uses discoverable WebAuthn credentials (ES256 only), with
-  attestation `none`
+- Creates and uses discoverable WebAuthn credentials, with the strongest of
+  ML-DSA-87, ML-DSA-65, ES384 and ES256 that the site and the device support,
+  and with attestation `none`
 - Requires a strong biometric for every creation and sign-in; no fallback to
   the PIN or the device credential
 - Accepts requests only from Chrome stable, verified against a bundled

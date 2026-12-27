@@ -14,11 +14,12 @@ object ResponseJson {
      */
     const val CLIENT_DATA_JSON_PLACEHOLDER = "e30"
 
-    /** Returns `RegistrationResponseJSON`, with [publicKeySpki] the DER SubjectPublicKeyInfo. */
+    /** Returns `RegistrationResponseJSON`, with [publicKeySpki] the DER SubjectPublicKeyInfo of a key for [algorithm]. */
     fun registration(
         credentialId: ByteArray,
         attestationObject: ByteArray,
         authenticatorData: ByteArray,
+        algorithm: SigningAlgorithm,
         publicKeySpki: ByteArray,
     ): String {
         val id = Base64Url.encode(credentialId)
@@ -32,7 +33,7 @@ object ResponseJson {
                 put("attestationObject", Base64Url.encode(attestationObject))
                 put("authenticatorData", Base64Url.encode(authenticatorData))
                 put("publicKey", Base64Url.encode(publicKeySpki))
-                put("publicKeyAlgorithm", CoseKey.ALG_ES256)
+                put("publicKeyAlgorithm", algorithm.coseId)
                 put("transports", buildJsonArray { add(JsonPrimitive("internal")) })
             }
             putJsonObject("clientExtensionResults") {
@@ -41,7 +42,7 @@ object ResponseJson {
         }.toString()
     }
 
-    /** Returns `AuthenticationResponseJSON`, with [signature] the DER ECDSA signature. */
+    /** Returns `AuthenticationResponseJSON`, with [signature] as WebAuthn encodes it: ECDSA in DER, ML-DSA raw. */
     fun assertion(
         credentialId: ByteArray,
         authenticatorData: ByteArray,

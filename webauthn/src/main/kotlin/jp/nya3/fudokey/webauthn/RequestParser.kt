@@ -16,8 +16,8 @@ class CreationRequest(
     val userHandle: ByteArray,
     val userName: String,
     val userDisplayName: String,
-    /** Whether `pubKeyCredParams` offers ES256 (F-C1). */
-    val offersEs256: Boolean,
+    /** The supported algorithms among those that `pubKeyCredParams` offers (F-C1). */
+    val offeredAlgorithms: Set<SigningAlgorithm>,
     val excludeCredentialIds: List<ByteArray>,
 )
 
@@ -47,7 +47,8 @@ object RequestParser {
             userHandle = userHandle,
             userName = options.user.name,
             userDisplayName = options.user.displayName,
-            offersEs256 = options.pubKeyCredParams.any { it.type == TYPE_PUBLIC_KEY && it.alg == CoseKey.ALG_ES256 },
+            offeredAlgorithms = options.pubKeyCredParams.filter { it.type == TYPE_PUBLIC_KEY }
+                .mapNotNull { SigningAlgorithm.fromCoseId(it.alg) }.toSet(),
             excludeCredentialIds = decodeDescriptors(options.excludeCredentials, "excludeCredentials"),
         )
     }

@@ -1,6 +1,7 @@
 package jp.nya3.fudokey.data
 
 import android.content.Context
+import androidx.room.AutoMigration
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
@@ -9,7 +10,12 @@ import androidx.room.RoomDatabase
  * The database of credentials. It holds no secret, so it is not encrypted, but it is excluded from
  * backups and device transfers (S-7). Schema changes need migrations that keep every credential.
  */
-@Database(entities = [CredentialEntity::class], version = 1, exportSchema = true)
+@Database(
+    entities = [CredentialEntity::class],
+    version = 2,
+    exportSchema = true,
+    autoMigrations = [AutoMigration(from = 1, to = 2)],
+)
 abstract class CredentialDb : RoomDatabase() {
     abstract fun credentialDao(): CredentialDao
 

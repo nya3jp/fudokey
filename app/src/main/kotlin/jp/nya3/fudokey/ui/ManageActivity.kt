@@ -53,6 +53,7 @@ import jp.nya3.fudokey.security.BiometricCancelledException
 import jp.nya3.fudokey.security.BiometricSigner
 import jp.nya3.fudokey.security.KeystoreKeys
 import jp.nya3.fudokey.security.PromptText
+import jp.nya3.fudokey.webauthn.SigningAlgorithm
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -94,7 +95,7 @@ class ManageActivity : FragmentActivity() {
     private suspend fun markInvalidatedKeys() {
         for (credential in dao.findValid()) {
             val usable = try {
-                withContext(Dispatchers.IO) { KeystoreKeys.isUsable(credential.keystoreAlias) }
+                withContext(Dispatchers.IO) { KeystoreKeys.isUsable(credential.keystoreAlias, credential.signingAlgorithm) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -201,6 +202,7 @@ private fun CredentialCard(credential: CredentialEntity, onDelete: () -> Unit) {
             Text(stringResource(R.string.created_at, formatTime(credential.createdAt)), style = MaterialTheme.typography.bodySmall)
             Text(stringResource(R.string.last_used_at, formatTime(credential.lastUsedAt)), style = MaterialTheme.typography.bodySmall)
             Text(stringResource(R.string.sign_count, credential.signCount), style = MaterialTheme.typography.bodySmall)
+            Text(stringResource(algorithmName(credential.signingAlgorithm)), style = MaterialTheme.typography.bodySmall)
             Text(stringResource(securityLevelName(credential.securityLevel)), style = MaterialTheme.typography.bodySmall)
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 if (credential.invalidated) {
@@ -223,6 +225,14 @@ private val timeFormatter = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.ME
 
 private fun formatTime(epochMillis: Long): String =
     timeFormatter.format(Instant.ofEpochMilli(epochMillis).atZone(ZoneId.systemDefault()))
+
+private fun algorithmName(algorithm: SigningAlgorithm): Int =
+    when (algorithm) {
+        SigningAlgorithm.ML_DSA_87 -> R.string.algorithm_ml_dsa_87
+        SigningAlgorithm.ML_DSA_65 -> R.string.algorithm_ml_dsa_65
+        SigningAlgorithm.ES384 -> R.string.algorithm_es384
+        SigningAlgorithm.ES256 -> R.string.algorithm_es256
+    }
 
 private fun securityLevelName(securityLevel: Int): Int =
     when (securityLevel) {
